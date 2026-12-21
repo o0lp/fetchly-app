@@ -7,6 +7,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="..\..\scripts\Prepare-Fetchly.ps1" Link="Bootstrap\Prepare-Fetchly.ps1" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\src\Fetchly.App.Core\Fetchly.App.Core.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="MSTest.TestAdapter" Version="3.8.3" />

@@ -4,7 +4,7 @@ A lightweight, cross-platform Avalonia desktop studio for API QA. Import an Open
 
 ## Build and run
 
-Install the .NET 10 SDK (or a newer SDK capable of targeting .NET 10). Desktop targets Windows, macOS and Linux through Avalonia; Linux needs its normal X11/native desktop libraries. Windows startup is verified during development; other platforms need their own desktop smoke checks.
+Install the .NET 10 SDK (or a newer SDK capable of targeting .NET 10), Git and PowerShell 7 (`pwsh`) for dependency preparation and bootstrap regression tests. The desktop app itself does not require PowerShell. Desktop targets Windows, macOS and Linux through Avalonia; Linux needs its normal X11/native desktop libraries. Windows startup is verified during development; other platforms need their own desktop smoke checks.
 
 Fetchly 0.1.0 is developed alongside this app and is not assumed to be published. `NuGet.Config` deliberately resolves that package only from the ignored `.dependencies/packages` feed, never an unrelated public package with the same name.
 
@@ -21,6 +21,18 @@ pwsh .\scripts\Prepare-Fetchly.ps1 -SourceRepository https://github.com/o0lp/fet
 ```
 
 `SourceRepository` can also be a local Git repository containing the commit. The script clones it into this app's ignored dependency directory, checks out the pinned immutable revision (overridable with `-Revision`), and packs the .NET 8 asset of `src/Fetchly/Fetchly.csproj` into the local feed. That asset is compatible with this .NET 10 app and avoids requiring the library's other SDK targets. It does not publish or trigger a release. See the dependency provenance section below for the validated revision.
+
+Package identity is checked before updating the feed: preparation fails if a different `Fetchly 0.1.0` is already installed in the active package cache, or if that cached package is incomplete. Source builds and imported package snapshots are staged outside the feed until this check passes, then the checked artifact replaces the feed package. The default cache is `.dependencies/nuget`; an absolute `NUGET_PACKAGES` value overrides it for both preparation and NuGet restore. Existing caches are never silently deleted or replaced.
+
+If preparation reports a cache conflict, use a fresh isolated package folder in the same shell for both preparation and restore:
+
+```powershell
+$env:NUGET_PACKAGES = Join-Path (Get-Location) ('.dependencies\nuget-' + [guid]::NewGuid().ToString('N'))
+pwsh .\scripts\Prepare-Fetchly.ps1 -SourceRepository https://github.com/o0lp/fetchly.git
+dotnet restore .\Fetchly.App.sln --force
+```
+
+Different unpublished builds can have the same package version, and even rebuilding the same source revision can produce byte-different package artifacts. The source pin is not a promise of byte-for-byte package reproducibility. Keep using the chosen `NUGET_PACKAGES` value for subsequent commands in that shell.
 
 Then:
 
@@ -69,7 +81,7 @@ Private override values and `FETCHLY_VAR_` values are redacted from visible resu
 
 `dotnet run --project .\src\Fetchly.App.Desktop -- --smoke-test` opens the actual desktop window, reports successful initialization and closes it. It requires a graphical desktop session. It is not a substitute for interactive UX checks.
 
-The CI definition builds and tests on Windows, Ubuntu and macOS and smoke-starts the Windows desktop. Its remote results are not assumed to have run until the workflow is actually executed. Dependencies and package caches stay inside the ignored `.dependencies` directory.
+The CI definition builds and tests on Windows, Ubuntu and macOS and smoke-starts the Windows desktop. Its `Build & test (ubuntu-latest)`, `Build & test (windows-latest)` and `Pack & validate` job names match the repository's required status checks. After all platform builds pass, packaging publishes a framework-dependent Windows x64 desktop, verifies its startup/shutdown and uploads `Fetchly.App-win-x64.zip` (requires the .NET 10 runtime). CI runs on pull requests, pushes to `main` and manual dispatch, not duplicate feature-branch pushes; newer runs cancel superseded runs for the same PR/ref. Its remote results are not assumed to have run until the workflow is actually executed. Dependencies and package caches stay inside the ignored `.dependencies` directory.
 
 ### Dependency provenance
 
