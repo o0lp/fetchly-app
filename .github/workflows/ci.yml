@@ -27,9 +27,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Prepare pinned Fetchly dependency
-        shell: pwsh
-        run: .\scripts\Prepare-Fetchly.ps1 -SourceRepository https://github.com/o0lp/fetchly.git
       - name: Restore
         run: dotnet restore Fetchly.App.sln
       - name: Build
@@ -50,9 +47,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - name: Prepare pinned Fetchly dependency
-        shell: pwsh
-        run: .\scripts\Prepare-Fetchly.ps1 -SourceRepository https://github.com/o0lp/fetchly.git
       - name: Publish Windows desktop
         run: dotnet publish src/Fetchly.App.Desktop -c Release -r win-x64 --self-contained false -o artifacts/desktop --nologo
       - name: Validate published desktop and create archive
