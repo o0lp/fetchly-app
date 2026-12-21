@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
@@ -28,8 +29,10 @@ public sealed class MainWindow : Window
     { Timeout = TimeSpan.FromSeconds(30) };
     private readonly ObservableCollection<ApiOperation> operations = [];
     private readonly ObservableCollection<ApiTest> tests = [];
+    private readonly ObservableCollection<ApiCheck> checks = [];
     private ApiProject project = new();
     private ApiTest? active;
+    private ApiCheck? activeCheck;
     private string? projectPath;
     private CancellationTokenSource? runCancellation;
     private ITestRunner? runner;
@@ -53,6 +56,11 @@ public sealed class MainWindow : Window
     private readonly TextBox maxDuration = Input("5000");
     private readonly TextBox variables = Input("tenant=demo\nresourceId=123", true);
     private readonly TextBox privateVariables = Input("token=... (memory only)", true);
+    private readonly ListBox checkList = new() { MinHeight = 100, MaxHeight = 180 };
+    private readonly TextBox checkName = Input("Check name");
+    private readonly ComboBox checkKind = new() { ItemsSource = ApiCheck.Kinds, SelectedIndex = 3 };
+    private readonly TextBox checkPath = Input("$.data.id");
+    private readonly TextBox checkExpected = Input("Expected value");
     private readonly TextBox output = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = FontFamily.Parse("monospace"), MinHeight = 180 };
     private readonly TextBlock message = new() { Text = "Ready. Import an OpenAPI definition or create a test.", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock operationDetail = new() { TextWrapping = TextWrapping.Wrap, Opacity = 0.7 };
@@ -66,11 +74,16 @@ public sealed class MainWindow : Window
         Title = "Fetchly / API test studio";
         Width = 1280;
         Height = 880;
-        MinWidth = 960;
-        MinHeight = 680;
+        MinWidth = 800;
+        MinHeight = 600;
         Background = new SolidColorBrush(Color.Parse("#101722"));
         operationList.ItemsSource = operations;
         testList.ItemsSource = tests;
+        checkList.ItemsSource = checks;
+        checkList.ItemTemplate = new FuncDataTemplate<ApiCheck>((_, _) => new TextBlock
+        {
+            [!TextBlock.TextProperty] = new Binding(nameof(ApiCheck.Name))
+        });
         testList.ItemTemplate = new FuncDataTemplate<ApiTest>((_, _) => new TextBlock
         {
             [!TextBlock.TextProperty] = new Binding(nameof(ApiTest.Name))
@@ -112,17 +125,30 @@ public sealed class MainWindow : Window
         };
         var assertionTab = new ScrollViewer
         {
-            Content = Stack(Label("Expected HTTP status", status), Label("Maximum duration (milliseconds)", maxDuration),
+            Content = Stack(Note("Every test always checks status and duration. Add named checks for additional expectations."),
+                Label("Expected HTTP status", status), Label("Maximum duration (milliseconds)", maxDuration),
                 Label("Response must contain (optional, case-sensitive)", contains),
                 Label("JSON path (optional: $.property.child or $.items[0].id)", jsonPath),
                 Label("Expected value (JSON literal)", jsonValue),
+                Label("Additional named checks", checkList),
+                Row(Action("+ Check", AddCheckAsync), Action("Duplicate", DuplicateCheckAsync),
+                    Action("Remove", RemoveCheckAsync), Action("Move up", () => MoveCheckAsync(-1)),
+                    Action("Move down", () => MoveCheckAsync(1))),
+                Label("Check name", checkName), Label("Check type", checkKind),
+                Label("JSON path (for JSON checks)", checkPath),
+                Label("Expected value (JSON literal, type, status, milliseconds or text)", checkExpected),
+                Note("JSON types: object, array, string, number, boolean, null. Exists and missing do not use an expected value."),
                 Note("All configured assertions must pass. Tests run sequentially; no scripts are executed."))
         };
+        privateVariables.PasswordChar = '*';
+        var showPrivate = new CheckBox { Content = "Show private overrides" };
+        showPrivate.IsCheckedChanged += (_, _) => privateVariables.PasswordChar = showPrivate.IsChecked == true ? '\0' : '*';
         var environmentTab = new ScrollViewer
         {
             Content = Stack(Label("Workspace name", projectName), Label("Base URL", baseUrl),
                 Label("Shared variables - name=value, saved with the project", variables),
                 Label("Private overrides - name=value, memory only", privateVariables),
+                showPrivate,
                 Note("Use {{name}} in URLs, headers and bodies. {{baseUrl}} is provided automatically. Private overrides take precedence. Environment variables named FETCHLY_VAR_name also override shared variables."),
                 Note("Never save real credentials in the request or shared variables. Use Authorization: Bearer {{token}} with a private override. Projects contain plain text, not an encrypted vault."))
         };
@@ -149,7 +175,7 @@ public sealed class MainWindow : Window
             RowSpacing = 18,
             Children = { At(top, row: 0), At(middle, row: 1), At(message, row: 2) }
         };
-        url.MinWidth = 360;
+        url.MinWidth = 80;
         headers.Height = 115;
         body.Height = 170;
         variables.Height = 140;
@@ -173,6 +199,31 @@ public sealed class MainWindow : Window
             CaptureStrings();
             active = testList.SelectedItem as ApiTest;
             ShowTest();
+        };
+        checkList.SelectionChanged += (_, _) =>
+        {
+            if (loading) return;
+            activeCheck = checkList.SelectedItem as ApiCheck;
+            ShowCheck();
+        };
+        foreach (var field in new[] { checkName, checkPath, checkExpected })
+            field.PropertyChanged += (_, args) =>
+            {
+                if (!loading && activeCheck is not null && args.Property == TextBox.TextProperty)
+                {
+                    activeCheck.Name = checkName.Text ?? "";
+                    activeCheck.Path = checkPath.Text ?? "";
+                    activeCheck.Expected = checkExpected.Text ?? "";
+                    dirty = true;
+                }
+            };
+        checkKind.SelectionChanged += (_, _) =>
+        {
+            if (!loading && activeCheck is not null && checkKind.SelectedItem is string kind)
+            {
+                activeCheck.Kind = kind;
+                dirty = true;
+            }
         };
         search.TextChanged += (_, _) => FilterOperations();
         foreach (var field in new[] { name, url, headers, body, status, contains, jsonPath, jsonValue, maxDuration, variables, projectName, baseUrl })
@@ -222,11 +273,15 @@ public sealed class MainWindow : Window
         foreach (var child in children) panel.Children.Add(child);
         return panel;
     }
-    private static StackPanel Label(string text, Control child) =>
-        new() { Spacing = 5, Children = { new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, child } };
-    private static StackPanel Row(params Control[] children)
+    private static StackPanel Label(string text, Control child)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        AutomationProperties.SetName(child, text);
+        return new() { Spacing = 5, Children = { new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, child } };
+    }
+    private static WrapPanel Row(params Control[] children)
+    {
+        var panel = new WrapPanel { Orientation = Orientation.Horizontal };
+        foreach (var child in children) child.Margin = new Thickness(0, 0, 8, 8);
         foreach (var child in children) panel.Children.Add(child);
         return panel;
     }
@@ -313,7 +368,77 @@ public sealed class MainWindow : Window
         jsonPath.Text = active?.JsonPath ?? "";
         jsonValue.Text = active?.JsonValue ?? "";
         maxDuration.Text = (active?.MaxDurationMs ?? 5000).ToString(CultureInfo.InvariantCulture);
+        activeCheck = null;
+        checks.Clear();
+        if (active is not null)
+            foreach (var check in active.Checks) checks.Add(check);
         loading = false;
+        checkList.SelectedItem = checks.FirstOrDefault();
+        ShowCheck();
+    }
+
+    private void ShowCheck()
+    {
+        loading = true;
+        checkName.Text = activeCheck?.Name ?? "";
+        checkKind.SelectedItem = activeCheck?.Kind;
+        checkPath.Text = activeCheck?.Path ?? "";
+        checkExpected.Text = activeCheck?.Expected ?? "";
+        foreach (var control in new Control[] { checkName, checkKind, checkPath, checkExpected })
+            control.IsEnabled = activeCheck is not null;
+        loading = false;
+    }
+
+    private Task AddCheckAsync()
+    {
+        if (active is null) throw new InvalidOperationException("Select a test first.");
+        var check = new ApiCheck();
+        active.Checks.Add(check);
+        checks.Add(check);
+        checkList.SelectedItem = check;
+        dirty = true;
+        checkName.Focus();
+        return Task.CompletedTask;
+    }
+
+    private Task DuplicateCheckAsync()
+    {
+        if (active is null || activeCheck is null) throw new InvalidOperationException("Select a check first.");
+        var check = new ApiCheck { Name = activeCheck.Name + " (copy)", Kind = activeCheck.Kind,
+            Path = activeCheck.Path, Expected = activeCheck.Expected };
+        var index = checks.IndexOf(activeCheck) + 1;
+        active.Checks.Insert(index, check);
+        checks.Insert(index, check);
+        checkList.SelectedItem = check;
+        dirty = true;
+        return Task.CompletedTask;
+    }
+
+    private Task RemoveCheckAsync()
+    {
+        if (active is null || activeCheck is null) throw new InvalidOperationException("Select a check first.");
+        var index = checks.IndexOf(activeCheck);
+        active.Checks.RemoveAt(index);
+        checks.RemoveAt(index);
+        checkList.SelectedItem = checks.ElementAtOrDefault(Math.Min(index, checks.Count - 1));
+        if (checks.Count == 0) { activeCheck = null; ShowCheck(); }
+        dirty = true;
+        return Task.CompletedTask;
+    }
+
+    private Task MoveCheckAsync(int direction)
+    {
+        if (active is null || activeCheck is null) throw new InvalidOperationException("Select a check first.");
+        var index = checks.IndexOf(activeCheck);
+        var target = index + direction;
+        if (target < 0 || target >= checks.Count) return Task.CompletedTask;
+        var selected = activeCheck;
+        active.Checks.RemoveAt(index);
+        active.Checks.Insert(target, selected);
+        checks.Move(index, target);
+        checkList.SelectedItem = selected;
+        dirty = true;
+        return Task.CompletedTask;
     }
 
     private void LoadProject(ApiProject value)
@@ -537,10 +662,11 @@ public sealed class MainWindow : Window
         var selected = collection ? tests.ToArray() : active is null ? [] : new[] { active };
         if (selected.Length == 0) throw new InvalidOperationException("Create or select a test first.");
         var values = GetVariables();
+        foreach (var test in selected) FetchlyTestRunner.ValidateRequest(test, values);
         using var cancellation = new CancellationTokenSource();
         runCancellation = cancellation;
         cancel.IsEnabled = true;
-        foreach (var control in new Control[] { name, method, url, headers, body, status, contains, jsonPath, jsonValue, maxDuration, variables, privateVariables, baseUrl, projectName, testList, operationList })
+        foreach (var control in new Control[] { name, method, url, headers, body, status, contains, jsonPath, jsonValue, maxDuration, variables, privateVariables, baseUrl, projectName, testList, operationList, checkList, checkName, checkKind, checkPath, checkExpected })
             control.IsEnabled = false;
         var report = new StringBuilder();
         var passed = 0;
@@ -562,8 +688,9 @@ public sealed class MainWindow : Window
         {
             runCancellation = null;
             cancel.IsEnabled = false;
-            foreach (var control in new Control[] { name, method, url, headers, body, status, contains, jsonPath, jsonValue, maxDuration, variables, privateVariables, baseUrl, projectName, testList, operationList })
+            foreach (var control in new Control[] { name, method, url, headers, body, status, contains, jsonPath, jsonValue, maxDuration, variables, privateVariables, baseUrl, projectName, testList, operationList, checkList, checkName, checkKind, checkPath, checkExpected })
                 control.IsEnabled = true;
+            ShowCheck();
         }
     }
 }

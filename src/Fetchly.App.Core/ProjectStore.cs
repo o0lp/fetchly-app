@@ -12,15 +12,30 @@ public static class ProjectStore
         await using var stream = File.OpenRead(path);
         if (stream.Length > MaximumFileSize)
             throw new InvalidDataException("Project exceeds the 10 MiB size limit.");
-        var project = await JsonSerializer.DeserializeAsync<ApiProject>(stream, Options, token)
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
+        var version = document.RootElement.TryGetProperty(nameof(ApiProject.FormatVersion), out var format)
+            ? format.GetInt32() : 1;
+        if (version is not (1 or 2))
+            throw new InvalidDataException($"Unsupported project format: {version}.");
+        var project = document.Deserialize<ApiProject>(Options)
             ?? throw new InvalidDataException("Project is empty.");
+        project.FormatVersion = version;
         Validate(project);
+        if (version == 1)
+        {
+            if (project.Tests.Any(test => test.Checks.Count != 0))
+                throw new InvalidDataException("Version 1 projects cannot contain named checks.");
+            project.FormatVersion = 2;
+        }
         return project;
     }
 
     public static async Task SaveAsync(ApiProject project, string path, CancellationToken token = default)
     {
         Validate(project);
+        if (project.FormatVersion == 1 && project.Tests.Any(test => test.Checks.Count != 0))
+            throw new InvalidDataException("Version 1 projects cannot contain named checks.");
+        project.FormatVersion = 2;
         var content = JsonSerializer.SerializeToUtf8Bytes(project, Options);
         if (content.Length > MaximumFileSize)
             throw new InvalidDataException("Project exceeds the 10 MiB size limit.");
@@ -38,13 +53,15 @@ public static class ProjectStore
 
     private static void Validate(ApiProject project)
     {
-        if (project.FormatVersion != 1)
+        if (project.FormatVersion != 2 && project.FormatVersion != 1)
             throw new InvalidDataException($"Unsupported project format: {project.FormatVersion}.");
         if (project.Name is null || project.BaseUrl is null || project.Tests is null ||
             project.Operations is null || project.Variables is null ||
             project.Tests.Any(test => test is null || test.Name is null || test.Url is null ||
                 test.Method is null || test.Headers is null || test.Body is null ||
-                test.Contains is null || test.JsonPath is null || test.JsonValue is null) ||
+                test.Contains is null || test.JsonPath is null || test.JsonValue is null ||
+                test.Checks is null || test.Checks.Any(check => check is null || check.Name is null ||
+                    check.Kind is null || check.Path is null || check.Expected is null)) ||
             project.Operations.Any(operation => operation is null || operation.Path is null ||
                 operation.Method is null || operation.Parameters is null || operation.Summary is null ||
                 operation.Tag is null || operation.Body is null) ||

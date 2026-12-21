@@ -4,7 +4,7 @@ namespace Fetchly.App.Core;
 
 public sealed class ApiProject
 {
-    public int FormatVersion { get; set; } = 1;
+    public int FormatVersion { get; set; } = 2;
     public string Name { get; set; } = "Untitled workspace";
     public string BaseUrl { get; set; } = "https://api.example.com";
     public List<ApiOperation> Operations { get; set; } = [];
@@ -47,7 +47,34 @@ public sealed class ApiTest : INotifyPropertyChanged
     public string JsonPath { get; set; } = "";
     public string JsonValue { get; set; } = "";
     public int MaxDurationMs { get; set; } = 5000;
+    public List<ApiCheck> Checks { get; set; } = [];
     public override string ToString() => Name;
+}
+
+public sealed class ApiCheck : INotifyPropertyChanged
+{
+    private string name = "New check";
+    private string kind = "JSON equals";
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public static readonly string[] Kinds =
+    [
+        "HTTP status", "Maximum duration", "Response contains",
+        "JSON equals", "JSON exists", "JSON missing", "JSON type"
+    ];
+
+    public string Name
+    {
+        get => name;
+        set { if (name != value) { name = value; PropertyChanged?.Invoke(this, new(nameof(Name))); } }
+    }
+    public string Kind
+    {
+        get => kind;
+        set { if (kind != value) { kind = value; PropertyChanged?.Invoke(this, new(nameof(Kind))); } }
+    }
+    public string Path { get; set; } = "$";
+    public string Expected { get; set; } = "";
+    public override string ToString() => $"{Name} ({Kind})";
 }
 
 public sealed record CheckResult(string Name, bool Passed, string Detail);
