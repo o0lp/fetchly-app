@@ -1,0 +1,74 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Prepare pinned Fetchly dependency
+        shell: pwsh
+        run: .\scripts\Prepare-Fetchly.ps1 -SourceRepository https://github.com/o0lp/fetchly.git
+      - name: Restore
+        run: dotnet restore Fetchly.App.sln
+      - name: Build
+        run: dotnet build Fetchly.App.sln -c Release --no-restore --nologo
+      - name: Test with Softly assertions
+        run: dotnet test tests/Fetchly.App.Tests -c Release --no-build --no-restore --nologo
+      - name: Windows native startup and shutdown
+        if: runner.os == 'Windows'
+        run: dotnet run --project src/Fetchly.App.Desktop -c Release --no-build --no-restore -- --smoke-test
+
+  package:
+    name: Pack & validate
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Prepare pinned Fetchly dependency
+        shell: pwsh
+        run: .\scripts\Prepare-Fetchly.ps1 -SourceRepository https://github.com/o0lp/fetchly.git
+      - name: Publish Windows desktop
+        run: dotnet publish src/Fetchly.App.Desktop -c Release -r win-x64 --self-contained false -o artifacts/desktop --nologo
+      - name: Validate published desktop and create archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in @('Fetchly.App.Desktop.exe', 'Fetchly.App.Desktop.dll', 'Fetchly.App.Desktop.deps.json', 'Fetchly.App.Desktop.runtimeconfig.json')) {
+            if (-not (Test-Path -LiteralPath (Join-Path 'artifacts/desktop' $file) -PathType Leaf)) {
+              throw "Published desktop is missing $file."
+            }
+          }
+          dotnet artifacts/desktop/Fetchly.App.Desktop.dll --smoke-test
+          if ($LASTEXITCODE -ne 0) { throw 'Published desktop startup/shutdown failed.' }
+          Compress-Archive -Path artifacts/desktop/* -DestinationPath artifacts/Fetchly.App-win-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fetchly.App-win-x64
+          path: artifacts/Fetchly.App-win-x64.zip
+          if-no-files-found: error

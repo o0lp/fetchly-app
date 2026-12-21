@@ -1,0 +1,8 @@
+bin/
+obj/
+.vs/
+.idea/
+artifacts/
+.dependencies/
+*.user
+*.secrets.json

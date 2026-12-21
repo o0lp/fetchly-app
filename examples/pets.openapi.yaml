@@ -1,0 +1,34 @@
+openapi: 3.0.3
+info:
+  title: Petstore QA
+  version: 1.0.0
+servers:
+  - url: https://petstore3.swagger.io/api/v3
+paths:
+  /pet/{petId}:
+    get:
+      summary: Find a pet by ID
+      tags: [Pets]
+      parameters:
+        - in: path
+          name: petId
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: A pet
+  /pet:
+    post:
+      summary: Create a pet
+      tags: [Pets]
+      requestBody:
+        content:
+          application/json:
+            example:
+              id: 12345
+              name: Milo
+              status: available
+      responses:
+        '200':
+          description: Created
