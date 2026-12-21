@@ -31,6 +31,23 @@ public sealed class LoopbackTests
     }
 
     [TestMethod]
+    public async Task NamedChecksUseTheRealTransport()
+    {
+        using var scope = TestLogs.BeginScope();
+        await using var server = new LoopbackServer(_ =>
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"ok\":false}");
+        using var runner = new FetchlyTestRunner();
+        var result = await runner.RunAsync(new ApiTest
+        {
+            Url = server.Url,
+            Checks = [new ApiCheck { Name = "ok is false", Kind = "JSON equals", Path = "$.ok", Expected = "false" }]
+        }, new Dictionary<string, string>());
+        result.Passed.IsEqualTo(true);
+        result.Checks.Last().Name.IsEqualTo("ok is false");
+        scope.Log.ThrowIfFailed();
+    }
+
+    [TestMethod]
     public async Task DefaultRunnerRejectsOversizedResponseBeforeReadingItsBody()
     {
         using var scope = TestLogs.BeginScope();
