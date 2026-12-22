@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
@@ -57,7 +59,7 @@ public sealed partial class MainWindow : Window
         foreach (var control in busyControls) control.IsEnabled = false;
         try { await action(); }
         catch (OperationCanceledException) { message.Text = "Cancelled. No further requests will be sent."; }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or HttpRequestException or
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or HttpRequestException or Win32Exception or
             JsonException or InvalidOperationException or ArgumentException or FormatException or NotSupportedException)
         {
             message.Text = $"Error: {Redact(ex.Message)}";
@@ -69,6 +71,12 @@ public sealed partial class MainWindow : Window
             runCollection.IsEnabled = rows.Count > 0;
             busy = false;
         }
+    }
+
+    private static Task OpenSupportPageAsync()
+    {
+        Process.Start(new ProcessStartInfo("https://github.com/sponsors/o0lp") { UseShellExecute = true });
+        return Task.CompletedTask;
     }
 
     private void CaptureStrings()

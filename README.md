@@ -124,3 +124,5 @@ The app pins package ID `Fetchly` to version `1.0.0` from nuget.org. The legacy 
 ## Licence
 
 Free for individuals, students, noncommercial organizations and companies with fewer than 100 people and less than 1,000,000 USD annual revenue (2019 dollars). Other companies need a commercial licence. See [LICENSE.md](LICENSE.md) for the terms. The separate Fetchly library is MIT licensed.
+
+Product and distribution recommendations are tracked in [docs/monetization-and-distribution.md](docs/monetization-and-distribution.md).

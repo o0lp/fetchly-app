@@ -247,6 +247,8 @@ public sealed partial class MainWindow
 
         var save = Action("Save", SaveProjectAsync);
         ToolTip.SetTip(save, "Save project (Ctrl+S)");
+        var support = Action("Support Fetchly", OpenSupportPageAsync);
+        ToolTip.SetTip(support, "Support Fetchly with a one-time or monthly sponsorship");
         return new Border
         {
             Classes = { "header" },
@@ -271,7 +273,7 @@ public sealed partial class MainWindow
                         Children =
                         {
                             Action("New", NewWorkspaceAsync), Action("Open", OpenProjectAsync), save,
-                            Action("Save as", () => SaveProjectAsync(true)), import, themePicker,
+                            Action("Save as", () => SaveProjectAsync(true)), import, themePicker, support,
                             new Panel { Margin = new Thickness(6, 0, 0, 0), Children = { runCollection, cancel } }
                         }
                     }, 2)
