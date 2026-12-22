@@ -53,6 +53,7 @@ internal sealed class ResultsView : Border
         {
             summary.Children.Add(Stat($"{code}", "Status"));
             summary.Children.Add(Stat($"{result.DurationMs:F0} ms", "Duration"));
+            summary.Children.Add(Stat(result.Size < 1024 ? $"{result.Size} B" : $"{result.Size / 1024.0:F1} KB", "Size"));
         }
         content.Children.Add(summary);
         if (stale)
@@ -60,6 +61,12 @@ internal sealed class ResultsView : Border
             var note = Text("Edited since this run. Run again to refresh the result.", "muted");
             note.Margin = new Thickness(20, 0, 20, 14);
             content.Children.Add(note);
+        }
+        if (result.Request.Length > 0)
+        {
+            var request = Text(result.Request, "mono", "muted");
+            request.Margin = new Thickness(20, 0, 20, 14);
+            content.Children.Add(request);
         }
         content.Children.Add(Rule());
 
@@ -72,7 +79,30 @@ internal sealed class ResultsView : Border
         if (result.Error is not null) return;
 
         content.Children.Add(Rule());
+        ShowHeaders(result);
         ShowBody(result);
+    }
+
+    private void ShowHeaders(TestResult result)
+    {
+        var list = new StackPanel { Spacing = 6 };
+        foreach (var header in result.Headers)
+        {
+            var value = new SelectableTextBlock { Text = header.Value, TextWrapping = TextWrapping.Wrap, Classes = { "mono" } };
+            list.Children.Add(new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("2*,3*"),
+                ColumnSpacing = 10,
+                Children = { Text(header.Key, "muted"), MainWindow.At(value, 1) }
+            });
+        }
+        content.Children.Add(new Expander
+        {
+            Header = $"Response headers ({result.Headers.Count})",
+            Content = list,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(20, 12, 20, 4)
+        });
     }
 
     private void ShowBody(TestResult result)

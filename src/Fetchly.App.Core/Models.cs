@@ -4,11 +4,32 @@ namespace Fetchly.App.Core;
 
 public sealed class ApiProject
 {
-    public int FormatVersion { get; set; } = 2;
+    public const int CurrentFormat = 3;
+    public int FormatVersion { get; set; } = CurrentFormat;
     public string Name { get; set; } = "Untitled workspace";
     public string BaseUrl { get; set; } = "https://api.example.com";
     public List<ApiOperation> Operations { get; set; } = [];
     public List<ApiTest> Tests { get; set; } = [];
+    public Dictionary<string, string> Variables { get; set; } = [];
+
+    /// <summary>Alternatives to the default base URL and variables above.</summary>
+    public List<ApiEnvironment> Environments { get; set; } = [];
+
+    /// <summary>Merges the default variables with those of an environment. Null selects the defaults only.</summary>
+    public Dictionary<string, string> GetVariables(ApiEnvironment? environment)
+    {
+        var values = new Dictionary<string, string>(Variables, StringComparer.Ordinal);
+        foreach (var pair in environment?.Variables ?? []) values[pair.Key] = pair.Value;
+        values["baseUrl"] = (environment?.BaseUrl ?? BaseUrl).TrimEnd('/');
+        return values;
+    }
+}
+
+public sealed class ApiEnvironment
+{
+    public const string DefaultName = "Default";
+    public string Name { get; set; } = "";
+    public string BaseUrl { get; set; } = "https://api.example.com";
     public Dictionary<string, string> Variables { get; set; } = [];
 }
 
@@ -48,6 +69,9 @@ public sealed class ApiTest : INotifyPropertyChanged
     public string JsonValue { get; set; } = "";
     public int MaxDurationMs { get; set; } = 5000;
     public List<ApiCheck> Checks { get; set; } = [];
+
+    /// <summary>Values to keep for later tests, one "name = $.json.path" or "name = header Name" per line.</summary>
+    public string Captures { get; set; } = "";
     public override string ToString() => Name;
 }
 
@@ -59,7 +83,9 @@ public sealed class ApiCheck : INotifyPropertyChanged
     public static readonly string[] Kinds =
     [
         "HTTP status", "Maximum duration", "Response contains",
-        "JSON equals", "JSON exists", "JSON missing", "JSON type"
+        "JSON equals", "JSON exists", "JSON missing", "JSON type",
+        "JSON contains", "JSON matches", "JSON at least", "JSON at most", "JSON length",
+        "Header equals", "Header contains", "Header exists"
     ];
 
     public string Name
@@ -72,6 +98,7 @@ public sealed class ApiCheck : INotifyPropertyChanged
         get => kind;
         set { if (kind != value) { kind = value; PropertyChanged?.Invoke(this, new(nameof(Kind))); } }
     }
+    /// <summary>A JSON path for JSON checks, or a header name for header checks.</summary>
     public string Path { get; set; } = "$";
     public string Expected { get; set; } = "";
     public override string ToString() => $"{Name} ({Kind})";
@@ -83,4 +110,10 @@ public sealed record TestResult(string Name, int? StatusCode, double DurationMs,
     string Body, IReadOnlyList<CheckResult> Checks, string? Error = null)
 {
     public bool Passed => Error is null && Checks.All(check => check.Passed);
+
+    /// <summary>The method and resolved URL that were sent.</summary>
+    public string Request { get; init; } = "";
+    public long Size { get; init; }
+    public IReadOnlyList<KeyValuePair<string, string>> Headers { get; init; } = [];
+    public IReadOnlyDictionary<string, string> Captured { get; init; } = new Dictionary<string, string>();
 }

@@ -27,6 +27,7 @@ public sealed partial class MainWindow
     private readonly List<Control> busyControls = [];
 
     private readonly TextBox source = Input("https://example.com/openapi.json");
+    private readonly TextBox curl = Input("curl https://api.example.com/items", true, true);
     private readonly TextBox search = Input("Filter operations");
     private readonly TextBox testSearch = Input("Filter tests");
     private readonly TextBox projectName = Input("Project name");
@@ -43,6 +44,10 @@ public sealed partial class MainWindow
     private readonly TextBox maxDuration = Input("5000", mono: true);
     private readonly TextBox variables = Input("tenant=demo\nresourceId=123", true, true);
     private readonly TextBox privateVariables = Input("token=... (memory only)", true, true);
+    private readonly TextBox captures = Input("petId = $.id\nsession = header X-Session", true, true);
+    private readonly TextBlock captureCount = new();
+    private readonly TextBox environmentName = Input("Environment name");
+    private readonly ComboBox environmentPicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(12, 10, 12, 0) };
     private readonly ListBox checkList = new() { MinHeight = 76, MaxHeight = 210, Padding = new Thickness(4) };
     private readonly TextBlock noChecks = Note("Named checks assert on the status, duration, text or JSON values in the response. Every check must pass.");
     private readonly StackPanel checkEditor = new() { Spacing = 14 };
@@ -116,6 +121,7 @@ public sealed partial class MainWindow
         operationList.ItemsSource = operations;
         testList.ItemsSource = visibleRows;
         checkList.ItemsSource = checks;
+        environmentPicker.ItemsSource = environmentNames;
         operationList.ItemTemplate = new FuncDataTemplate<ApiOperation>((operation, _) => operation is null ? null : OperationItem(operation));
         testList.ItemTemplate = new FuncDataTemplate<TestRow>((_, _) => TestItem());
         checkList.ItemTemplate = new FuncDataTemplate<ApiCheck>((_, _) => new Grid
@@ -225,10 +231,14 @@ public sealed partial class MainWindow
                     Label("OpenAPI definition URL", source),
                     Row(Styled(Action("Import URL", () => { importFlyout.Hide(); return ImportUrlAsync(); }), "primary"),
                         Styled(Action("Choose a file", () => { importFlyout.Hide(); return ImportFileAsync(); }), "outline")),
-                    Note("Importing replaces the current workspace.")
+                    Note("Importing a definition replaces the current workspace."),
+                    Label("cURL command", curl),
+                    Row(Styled(Action("Add as test", ImportCurlAsync), "outline"))
                 }
             }
         };
+        curl.Height = 96;
+        curl.TextWrapping = TextWrapping.Wrap;
         import.Flyout = importFlyout;
         AutomationProperties.SetName(themePicker, "Theme");
         ToolTip.SetTip(themePicker, "Theme");
@@ -302,7 +312,29 @@ public sealed partial class MainWindow
                 }
             }
         });
-        return new Border { Classes = { "sidebar" }, Child = sidebarTabs };
+        AutomationProperties.SetName(environmentPicker, "Active environment");
+        ToolTip.SetTip(environmentPicker, "Active environment");
+        busyControls.Add(environmentPicker);
+        testList.ContextMenu = new ContextMenu
+        {
+            Items =
+            {
+                MenuAction("Move up", () => MoveTestAsync(-1)), MenuAction("Move down", () => MoveTestAsync(1)),
+                new Separator(), MenuAction("Duplicate", DuplicateAsync), MenuAction("Delete", DeleteAsync)
+            }
+        };
+        return new Border
+        {
+            Classes = { "sidebar" },
+            Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { environmentPicker, At(sidebarTabs, row: 1) } }
+        };
+    }
+
+    private MenuItem MenuAction(string text, Func<Task> action)
+    {
+        var item = new MenuItem { Header = text };
+        item.Click += async (_, _) => await GuardAsync(action);
+        return item;
     }
 
     /// <summary>Builds the centre pane and returns the parts that need a selected test.</summary>
@@ -320,9 +352,9 @@ public sealed partial class MainWindow
 
         var titleBar = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"),
             Margin = new Thickness(-9, 0, 0, 0),
-            Children = { name, At(Action("Duplicate", DuplicateAsync), 1), At(Action("Delete", DeleteAsync), 2) }
+            Children = { name, At(Action("Copy cURL", CopyCurlAsync), 1), At(Action("Duplicate", DuplicateAsync), 2), At(Action("Delete", DeleteAsync), 3) }
         };
         var urlBar = new Border
         {
@@ -359,9 +391,14 @@ public sealed partial class MainWindow
             Row(Action("Duplicate", DuplicateCheckAsync), Action("Remove", RemoveCheckAsync),
                 Action("Move up", () => MoveCheckAsync(-1)), Action("Move down", () => MoveCheckAsync(1))),
             Columns(Label("Check name", checkName), Label("Check type", checkKind)),
-            Columns(Label("JSON path (JSON checks)", checkPath), Label("Expected value", checkExpected)),
-            Note("Paths look like $.items[0].id. JSON types: object, array, string, number, boolean, null. Exists and missing ignore the expected value. Every check must pass.")]);
+            Columns(Label("JSON path or header name", checkPath), Label("Expected value", checkExpected)),
+            Note("Paths look like $.items[0].id or $['odd name']. Contains tests a string or an array item; matches takes a regular expression. JSON types: object, array, string, number, boolean, null. Exists and missing ignore the expected value. Every check must pass.")]);
         AutomationProperties.SetName(checkList, "Named checks");
+
+        captures.MinHeight = 120;
+        var capturesTab = Stack(Label("One name = source per line", captures),
+            Note("Use a JSON path ($.data.id) or a response header (header Location). Later tests can use the value as {{name}}; tests run from top to bottom. A missing value fails this test."),
+            Note("Captured values stay in memory and are cleared by the next collection run or an environment change. They are not masked in results."));
 
         variables.MinHeight = 120;
         privateVariables.MinHeight = 90;
@@ -369,22 +406,26 @@ public sealed partial class MainWindow
         var showPrivate = new CheckBox { Content = "Show private overrides" };
         showPrivate.IsCheckedChanged += (_, _) => privateVariables.PasswordChar = showPrivate.IsChecked == true ? '\0' : '*';
         var environmentTab = Stack(
-            Columns(Label("Workspace name", projectName), Label("Base URL", baseUrl)),
+            Label("Workspace name", projectName),
+            SectionTitle("Active environment", Row(Styled(Action("+ Add", AddEnvironmentAsync), "outline"), Action("Remove", RemoveEnvironmentAsync))),
+            Columns(Label("Environment name", environmentName), Label("Base URL", baseUrl)),
             Label("Shared variables: name=value, saved with the project", variables),
             Label("Private overrides: name=value, kept in memory only", privateVariables),
             showPrivate,
-            Note("Use {{name}} in URLs, headers and bodies. {{baseUrl}} is provided automatically. Private overrides win over FETCHLY_VAR_name environment variables, which win over shared variables."),
+            Note("Use {{name}} in URLs, headers and bodies. {{baseUrl}} is provided automatically. Private overrides win over FETCHLY_VAR_name environment variables, which win over shared variables. Other environments override the variables of Default."),
+            Note("Generated on each use: {{$guid}}, {{$timestamp}}, {{$isoTimestamp}}, {{$randomInt}}."),
             Note("Projects are plain text. Keep real credentials in private overrides, never in requests or shared variables."));
 
         editorTabs.Items.Add(new TabItem { Header = "Body", Content = new ScrollViewer { Content = bodyTab } });
         editorTabs.Items.Add(new TabItem { Header = Counted("Headers", headerCount), Content = new ScrollViewer { Content = headersTab } });
         editorTabs.Items.Add(new TabItem { Header = Counted("Checks", checkCount), Content = new ScrollViewer { Content = checksTab } });
+        editorTabs.Items.Add(new TabItem { Header = Counted("Captures", captureCount), Content = new ScrollViewer { Content = capturesTab } });
         editorTabs.Items.Add(new TabItem { Header = "Environment", Content = new ScrollViewer { Content = environmentTab } });
 
         editor.Children.Add(titleBar);
         editor.Children.Add(At(urlBar, row: 1));
         editor.Children.Add(At(editorTabs, row: 2));
-        return [titleBar, urlBar, bodyTab, headersTab, checksTab];
+        return [titleBar, urlBar, bodyTab, headersTab, checksTab, capturesTab];
     }
 
     /// <summary>Results sit beside the editor, or below it when the window is narrow.</summary>
@@ -445,17 +486,22 @@ public sealed partial class MainWindow
         {
             if (loading || activeCheck is null || checkKind.SelectedItem is not string kind) return;
             activeCheck.Kind = kind;
+            // A JSON path is never a header name, so start the other form afresh.
+            if (kind.StartsWith("Header ", StringComparison.Ordinal) == (checkPath.Text ?? "").StartsWith('$'))
+                checkPath.Text = kind.StartsWith("Header ", StringComparison.Ordinal) ? "" : "$";
             TestEdited();
         };
         search.TextChanged += (_, _) => FilterOperations();
         testSearch.TextChanged += (_, _) => FilterTests();
-        foreach (var field in new[] { url, headers, body, status, contains, jsonPath, jsonValue, maxDuration })
+        foreach (var field in new[] { url, headers, body, captures, status, contains, jsonPath, jsonValue, maxDuration })
             OnEdit(field, () => { CaptureStrings(); TestEdited(); });
         foreach (var field in new[] { name, projectName })
             OnEdit(field, () => { dirty = true; CaptureStrings(); activeRow?.DetailsChanged(); });
         foreach (var field in new[] { variables, baseUrl })
             OnEdit(field, () => { dirty = true; CaptureStrings(); EnvironmentEdited(); });
         OnEdit(privateVariables, EnvironmentEdited);
+        OnEdit(environmentName, RenameEnvironment);
+        environmentPicker.SelectionChanged += (_, _) => SwitchEnvironment();
         method.SelectionChanged += (_, _) =>
         {
             if (loading) return;
@@ -520,6 +566,7 @@ public sealed partial class MainWindow
     private void RefreshSummary()
     {
         headerCount.Text = $"{(active?.Headers ?? "").Split('\n').Count(line => line.Trim().Length > 0)}";
+        captureCount.Text = $"{(active?.Captures ?? "").Split('\n').Count(line => line.Trim().Length > 0)}";
         lineNumbers.Text = string.Join('\n', Enumerable.Range(1, (body.Text ?? "").Count(character => character == '\n') + 1));
         checkSummary.Children.Clear();
         if (active is null)
@@ -540,8 +587,9 @@ public sealed partial class MainWindow
                 "Response contains" => $"contains {check.Expected}",
                 "JSON equals" => $"{check.Path} equals {check.Expected}",
                 "JSON type" => $"{check.Path} is {check.Expected}",
-                "JSON exists" => $"{check.Path} exists",
-                _ => $"{check.Path} is missing"
+                "JSON missing" => $"{check.Path} is missing",
+                "JSON exists" or "Header exists" => $"{check.Path} exists",
+                _ => $"{check.Path} {check.Kind[(check.Kind.IndexOf(' ') + 1)..]} {check.Expected}"
             }, check);
         checkCount.Text = $"{checkSummary.Children.Count}";
     }

@@ -98,7 +98,16 @@ internal static class Themes
             "ComboBoxForeground", "ComboBoxItemForeground", "ComboBoxItemForegroundPointerOver",
             "ComboBoxItemForegroundSelected", "ComboBoxItemForegroundSelectedPointerOver", "ToolTipForeground");
         Brush(p.Raised, "ComboBoxItemBackgroundPointerOver", "ComboBoxItemBackgroundSelected",
-            "ComboBoxItemBackgroundSelectedPointerOver", "ComboBoxItemBackgroundPressed");
+            "ComboBoxItemBackgroundSelectedPointerOver", "ComboBoxItemBackgroundPressed",
+            "ExpanderHeaderBackgroundPointerOver", "ExpanderHeaderBackgroundPressed",
+            "MenuFlyoutItemBackgroundPointerOver", "MenuFlyoutItemBackgroundPressed");
+        Brush(p.Panel, "ExpanderHeaderBackground", "ExpanderContentBackground", "MenuFlyoutPresenterBackground");
+        Brush(p.Line, "ExpanderHeaderBorderBrush", "ExpanderHeaderBorderBrushPointerOver",
+            "ExpanderHeaderBorderBrushPressed", "ExpanderContentBorderBrush");
+        Brush(p.InputLine, "MenuFlyoutPresenterBorderBrush");
+        Brush(p.Text, "ExpanderHeaderForeground", "ExpanderHeaderForegroundPointerOver", "ExpanderHeaderForegroundPressed",
+            "MenuFlyoutItemForeground", "MenuFlyoutItemForegroundPointerOver", "MenuFlyoutItemForegroundPressed");
+        Brush(p.Muted, "ExpanderChevronForeground", "ExpanderChevronForegroundPointerOver", "ExpanderChevronForegroundPressed");
         return resources;
     }
 }
