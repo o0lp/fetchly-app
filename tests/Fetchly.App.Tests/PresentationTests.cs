@@ -41,4 +41,54 @@ public sealed class PresentationTests
         result.Passed.IsEqualTo(true);
         scope.Log.ThrowIfFailed();
     }
+
+    [TestMethod]
+    public void PreparedResultsMaskSecretsInEveryDisplayedFieldBeforeTruncation()
+    {
+        using var scope = TestLogs.BeginScope();
+        var body = new string('x', ResultPresentation.PreviewLimit - 3) + "hunter2";
+        var detail = new string('y', ResultPresentation.DetailLimit - 3) + "hunter2";
+        var prepared = ResultPresentation.Prepare(new TestResult("n hunter2", 200, 1, body,
+            [new CheckResult("c hunter2", false, detail, "e hunter2", "r hunter2", "$.hunter2")], "x hunter2"), ["hunter2"]);
+        var check = prepared.Checks.Single();
+        var shown = string.Join('\n', prepared.Name, prepared.Error, prepared.Body, check.Name, check.Detail,
+            check.Expected, check.Received, check.Path);
+        shown.Contains("hun", StringComparison.Ordinal).IsEqualTo(false);
+        check.Received!.IsEqualTo("r [redacted]");
+        prepared.Passed.IsEqualTo(false);
+        scope.Log.ThrowIfFailed();
+    }
+
+    [TestMethod]
+    public void FormatsJsonWithAssertionPathsAndPreservesRawValues()
+    {
+        using var scope = TestLogs.BeginScope();
+        const string compact = """{"big":12345678901234567890.10,"items":[{"id":1},[]],"text":"a\u00e9"}""";
+        var lines = JsonPreview.Format(compact)!;
+        string.Join(' ', lines.Select(line => line.Path).Where(path => path.Length > 0))
+            .IsEqualTo("$ $.big $.items $.items[0] $.items[0].id $.items[1] $.text");
+        var indented = JsonPreview.Indent(compact);
+        indented.Replace("\n", "").Replace(" ", "").IsEqualTo(compact);
+        JsonPreview.Indent("id={{petId}}").IsEqualTo("id={{petId}}");
+        scope.Log.ThrowIfFailed();
+    }
+
+    [TestMethod]
+    public void ThemePreferenceRoundTripsAndToleratesMissingOrCorruptFiles()
+    {
+        using var scope = TestLogs.BeginScope();
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "nested", "settings.json");
+        try
+        {
+            UiSettings.Load(path).Theme.IsEqualTo("");
+            new UiSettings { Theme = "Petrol" }.Save(path);
+            UiSettings.Load(path).Theme.IsEqualTo("Petrol");
+            File.WriteAllText(path, "{broken");
+            UiSettings.Load(path).Theme.IsEqualTo("");
+            Path.IsPathRooted(UiSettings.DefaultPath).IsEqualTo(true);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+        scope.Log.ThrowIfFailed();
+    }
 }

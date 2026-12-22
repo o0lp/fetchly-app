@@ -1,6 +1,6 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Styling;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Fetchly.App.Core;
@@ -11,8 +11,11 @@ public sealed class DesktopApp : Application
 {
     public override void Initialize()
     {
-        RequestedThemeVariant = ThemeVariant.Dark;
+        Themes.Register(this);
+        RequestedThemeVariant = Themes.Find(UiSettings.Load(UiSettings.DefaultPath).Theme).Variant;
         Styles.Add(new FluentTheme());
+        var styles = new Uri("avares://Fetchly.App.Desktop/Styles.axaml");
+        Styles.Add(new StyleInclude(styles) { Source = styles });
     }
 
     public override void OnFrameworkInitializationCompleted()

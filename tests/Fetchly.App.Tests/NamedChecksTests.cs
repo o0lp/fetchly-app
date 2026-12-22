@@ -43,6 +43,8 @@ public sealed class NamedChecksTests
         result.Checks.Count.IsEqualTo(18);
         result.Checks.Count(x => !x.Passed).IsEqualTo(2);
         result.Checks.Single(x => x.Name == "Missing is not null").Detail.Contains("missing").IsEqualTo(true);
+        var wrongType = result.Checks.Single(x => x.Name == "Wrong type");
+        $"{wrongType.Path} {wrongType.Expected} {wrongType.Received}".IsEqualTo("$.zero string number");
         result.Checks.Single(x => x.Name == "Wrong type").Detail.Contains("number").IsEqualTo(true);
         result.Passed.IsEqualTo(false);
         scope.Log.ThrowIfFailed();
