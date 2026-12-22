@@ -25,6 +25,8 @@ public sealed partial class MainWindow : Window
     private TestRow? activeRow;
     private ApiTest? active => activeRow?.Test;
     private ApiCheck? activeCheck;
+    private ApiEnvironment? environment;
+    private readonly Dictionary<string, string> captured = new(StringComparer.Ordinal);
     private string? projectPath;
     private CancellationTokenSource? runCancellation;
     private ITestRunner? runner;
@@ -73,15 +75,17 @@ public sealed partial class MainWindow : Window
     {
         if (loading) return;
         project.Name = projectName.Text ?? "";
-        project.BaseUrl = baseUrl.Text ?? "";
+        if (environment is null) project.BaseUrl = baseUrl.Text ?? "";
+        else environment.BaseUrl = baseUrl.Text ?? "";
         workspaceLabel.Text = project.Name;
-        serverLabel.Text = project.BaseUrl;
+        serverLabel.Text = baseUrl.Text;
         if (active is null) return;
         active.Name = name.Text ?? "";
         active.Method = method.SelectedItem as string ?? "GET";
         active.Url = url.Text ?? "";
         active.Headers = headers.Text ?? "";
         active.Body = body.Text ?? "";
+        active.Captures = captures.Text ?? "";
         active.Contains = contains.Text ?? "";
         active.JsonPath = jsonPath.Text ?? "";
         active.JsonValue = jsonValue.Text ?? "";
@@ -102,7 +106,9 @@ public sealed partial class MainWindow : Window
             active.MaxDurationMs = duration;
         }
 
-        project.Variables = RequestVariables.ParseLines(variables.Text ?? "");
+        var shared = RequestVariables.ParseLines(variables.Text ?? "");
+        if (environment is null) project.Variables = shared;
+        else environment.Variables = shared;
         project.Tests = rows.Select(row => row.Test).ToList();
     }
 
@@ -150,6 +156,7 @@ public sealed partial class MainWindow : Window
         url.Text = active?.Url ?? "";
         headers.Text = active?.Headers ?? "";
         body.Text = active?.Body ?? "";
+        captures.Text = active?.Captures ?? "";
         status.Text = (active?.ExpectedStatus ?? 200).ToString(CultureInfo.InvariantCulture);
         contains.Text = active?.Contains ?? "";
         jsonPath.Text = active?.JsonPath ?? "";
@@ -244,11 +251,9 @@ public sealed partial class MainWindow : Window
         testSearch.Text = "";
         search.Text = "";
         projectName.Text = project.Name;
-        baseUrl.Text = project.BaseUrl;
-        variables.Text = string.Join('\n', project.Variables.Select(pair => $"{pair.Key}={pair.Value}"));
+        ShowEnvironment(null);
         privateVariables.Text = "";
         workspaceLabel.Text = project.Name;
-        serverLabel.Text = project.BaseUrl;
         FilterOperations();
         FilterTests();
         sidebarTabs.SelectedIndex = rows.Count == 0 && project.Operations.Count > 0 ? 1 : 0;
@@ -412,6 +417,26 @@ public sealed partial class MainWindow : Window
         return Task.CompletedTask;
     }
 
+    private Task ImportCurlAsync()
+    {
+        Capture();
+        var test = CurlCommand.Parse(curl.Text ?? "", out var notes);
+        importFlyout.Hide();
+        curl.Text = "";
+        AddTest(test);
+        if (notes.Count > 0) message.Text = "Test added. " + string.Join(' ', notes);
+        return Task.CompletedTask;
+    }
+
+    private async Task CopyCurlAsync()
+    {
+        Capture();
+        if (active is null) throw new InvalidOperationException("Select a test first.");
+        if (Clipboard is not { } clipboard) throw new InvalidOperationException("The clipboard is not available.");
+        await clipboard.SetTextAsync(CurlCommand.Format(active, project.GetVariables(environment)));
+        message.Text = "Copied as cURL. Private, captured and generated values are left as {{name}}.";
+    }
+
     private Task DuplicateAsync()
     {
         Capture();
@@ -452,12 +477,12 @@ public sealed partial class MainWindow : Window
 
     private Dictionary<string, string> GetVariables()
     {
-        var values = new Dictionary<string, string>(project.Variables, StringComparer.Ordinal);
-        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
-            if (entry.Key is string key && key.StartsWith("FETCHLY_VAR_", StringComparison.Ordinal) && entry.Value is string value)
-                values[key["FETCHLY_VAR_".Length..]] = value;
+        var values = project.GetVariables(environment);
+        var server = values["baseUrl"];
+        foreach (var pair in RequestVariables.FromProcess()) values[pair.Key] = pair.Value;
         foreach (var pair in RequestVariables.ParseLines(privateVariables.Text ?? "")) values[pair.Key] = pair.Value;
-        values["baseUrl"] = project.BaseUrl.TrimEnd('/');
+        foreach (var pair in captured) values[pair.Key] = pair.Value;
+        values["baseUrl"] = server;
         return values;
     }
 
@@ -469,9 +494,7 @@ public sealed partial class MainWindow : Window
             if (separator > 0 && line[(separator + 1)..].Trim() is { Length: > 0 } secret)
                 yield return secret;
         }
-        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
-            if (entry.Key is string key && key.StartsWith("FETCHLY_VAR_", StringComparison.Ordinal) && entry.Value is string { Length: > 0 } secret)
-                yield return secret;
+        foreach (var secret in RequestVariables.FromProcess().Values.Where(value => value.Length > 0)) yield return secret;
     }
 
     private string Redact(string value) => ResultPresentation.Redact(value, PrivateValues());
@@ -482,8 +505,9 @@ public sealed partial class MainWindow : Window
         if (runner is null) throw new InvalidOperationException("Fetchly execution dependency has not been configured.");
         var selected = collection ? rows.ToArray() : activeRow is null ? [] : new[] { activeRow };
         if (selected.Length == 0) throw new InvalidOperationException("Create or select a test first.");
+        if (collection) captured.Clear();
         var values = GetVariables();
-        foreach (var row in selected) FetchlyTestRunner.ValidateRequest(row.Test, values);
+        CollectionRun.Preflight(selected.Select(row => row.Test), values);
         using var cancellation = new CancellationTokenSource();
         runCancellation = cancellation;
         cancel.IsVisible = true;
@@ -500,7 +524,10 @@ public sealed partial class MainWindow : Window
                 message.Text = Redact($"Running {row.Test.Name}...");
                 row.Start();
                 results.Show(activeRow);
-                var result = await runner.RunAsync(row.Test, values, cancellation.Token);
+                var result = await CollectionRun.RunAsync(runner, row.Test, values, cancellation.Token);
+                foreach (var capture in Core.Capture.Parse(row.Test.Captures))
+                    if (values.TryGetValue(capture.Name, out var value)) captured[capture.Name] = value;
+                    else captured.Remove(capture.Name);
                 if (result.Passed) passed++;
                 row.Complete(ResultPresentation.Prepare(result, PrivateValues()));
                 BoundStoredBodies(row);

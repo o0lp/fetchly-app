@@ -6,7 +6,7 @@ A lightweight, cross-platform Avalonia desktop studio for API QA. Import an Open
 
 Install the .NET 10 SDK (or a newer SDK capable of targeting .NET 10). PowerShell 7 (`pwsh`) is also needed to run the legacy bootstrap regression tests, but not to build or run the desktop app. Desktop targets Windows, macOS and Linux through Avalonia; Linux needs its normal X11/native desktop libraries. Windows startup is verified during development; other platforms need their own desktop smoke checks.
 
-Restore uses the published [Fetchly 0.2.0](https://www.nuget.org/packages/Fetchly/0.2.0) package from nuget.org. `NuGet.Config` maps packages to nuget.org and keeps the package cache in the ignored `.dependencies/nuget` directory by default. An absolute `NUGET_PACKAGES` value overrides the cache location. No local Fetchly package preparation is needed.
+Restore uses the published [Fetchly 1.0.0](https://www.nuget.org/packages/Fetchly/1.0.0) package from nuget.org. `NuGet.Config` maps packages to nuget.org and keeps the package cache in the ignored `.dependencies/nuget` directory by default. An absolute `NUGET_PACKAGES` value overrides the cache location. No local Fetchly package preparation is needed.
 
 ```powershell
 dotnet restore .\Fetchly.App.sln
@@ -19,17 +19,42 @@ Portable self-contained builds can be created with `dotnet publish` and an appro
 
 ## Author and run a collection
 
-1. **Import API** opens both import options: **Choose a file** accepts local OpenAPI JSON/YAML, and **Import URL** accepts a direct HTTP(S) definition, or the limited Scalar HTML form described below. Import replaces the workspace after confirming unsaved changes.
+1. **Import API** opens both import options: **Choose a file** accepts local OpenAPI JSON/YAML, and **Import URL** accepts a direct HTTP(S) definition, or the limited Scalar HTML form described below. Importing a definition replaces the workspace after confirming unsaved changes. **Add as test** in the same menu turns a pasted cURL command into a test without replacing anything.
 2. In the **Operations** tab, filter the list, select an operation and choose **Create test** (or double-click it). The **Tests** tab lists the collection with the latest outcome of each test. Path placeholders become variables, for example `/pets/{petId}` becomes `{{baseUrl}}/pets/{{petId}}`. Required parameters are listed for reference, not populated automatically.
-3. Edit the method, full URL (including query string), headers and optional body. JSON examples from `requestBody.content.application/json.example` are copied when present, preserving JSON value types. The initial expected status is the lowest explicitly documented 2xx response, or 200 when absent. JSON examples are indented when copied. Headers use one `Name: value` pair per line; body content defaults to JSON but Content-Type can be changed.
-4. In **Environment**, set the base URL and shared `name=value` variables. Use private overrides for credentials; these are memory-only and cleared when switching workspaces. Process variables named `FETCHLY_VAR_name` also override shared variables. Private overrides take precedence; `baseUrl` is reserved for the base-URL field. Names are case-sensitive.
-5. In **Checks**, configure the always-on expected status and maximum duration, plus the optional legacy text and JSON-value fields. Add any number of named checks with **+ Add check**; select a check to edit it, duplicate it, remove it or move it up/down. Types include status, duration, case-sensitive response text, JSON equality, existence, absence and type. JSON paths support `$`, dotted property names and zero-based array indexes: `$.items[0].id`. Equality expects valid JSON (`42`, `true`, `null`, `"ready"`, arrays or objects); type expects `object`, `array`, `string`, `number`, `boolean` or `null`. A missing path is distinct from a present JSON null. Invalid JSON fails every JSON check, including absence.
-6. **Run test** or **Run collection** explicitly sends requests. The whole selection is checked for request and assertion configuration errors before the first request. Collections run sequentially and continue after failed HTTP assertions. **Cancel run** cancels the current request and stops subsequent ones. Each check has an independent result; all must pass. The results pane lists failures first with expected and received values, and highlights the matching line of a JSON response. Results are marked when the test or environment changed after the run.
-7. **Save** stores the collection as a portable `.fetchly.json` file suitable for team version control. Responses and private overrides are never saved. Version 1 projects load with their original always-on status/duration and optional checks intact; saving upgrades them to version 2, which older app versions cannot read. Unknown future versions are rejected. **Open**, duplication and deletion support everyday collection maintenance.
+3. Edit the method, full URL (including query string), headers and optional body. JSON examples from `requestBody.content.application/json.example` are copied when present, preserving JSON value types; otherwise the body is generated from the `application/json` schema when possible. The initial expected status is the lowest explicitly documented 2xx response, or 200 when absent. JSON examples are indented when copied. Headers use one `Name: value` pair per line; body content defaults to JSON but Content-Type can be changed.
+4. In **Environment**, set the base URL and shared `name=value` variables. **+ Add** creates a named environment, such as Staging, whose base URL and variables override those of Default; switch with the picker above the test list. The selection is not saved, so projects open in Default. Use private overrides for credentials; these are memory-only and cleared when switching workspaces. Process variables named `FETCHLY_VAR_name` also override shared variables. Private overrides take precedence; `baseUrl` is reserved for the base-URL field. Names are case-sensitive.
+5. In **Checks**, configure the always-on expected status and maximum duration, plus the optional legacy text and JSON-value fields. Add any number of named checks with **+ Add check**; select a check to edit it, duplicate it, remove it or move it up/down. Types include status, duration, case-sensitive response text, JSON equality, existence, absence, type, contained text, regular-expression match, minimum, maximum and length, and header equality, contained text and existence. Expected values can use `{{variables}}`. JSON paths support `$`, dotted property names and zero-based array indexes (`$.items[0].id`), and quoted names (`$['any name']`). Equality expects valid JSON (`42`, `true`, `null`, `"ready"`, arrays or objects); type expects `object`, `array`, `string`, `number`, `boolean` or `null`. A missing path is distinct from a present JSON null. Invalid JSON fails every JSON check, including absence.
+6. **Run test** or **Run collection** explicitly sends requests. The whole selection is checked for request and assertion configuration errors before the first request. Collections run from top to bottom (right-click a test to move it) and continue after failed HTTP assertions. **Cancel run** cancels the current request and stops subsequent ones. Each check has an independent result; all must pass. The results pane lists failures first with expected and received values, and highlights the matching line of a JSON response. Results are marked when the test or environment changed after the run.
+7. **Save** stores the collection as a portable `.fetchly.json` file suitable for team version control. Responses and private overrides are never saved. Version 1 and 2 projects load with their checks intact; saving upgrades them to version 3, which older app versions cannot read. Unknown future versions are rejected. **Open**, duplication and deletion support everyday collection maintenance.
+
+### Chain requests
+
+In **Captures**, keep values from a response for later tests, one per line:
+
+```text
+petId = $.id
+session = header X-Session
+```
+
+Later tests use them as `{{petId}}`. A missing or null value fails the capturing test. Captured values take precedence over every other variable, stay in memory only, and are cleared by the next collection run, an environment change or opening a project.
+
+`{{$guid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}` and `{{$randomInt}}` generate a new value on each use.
+
+### cURL
+
+**Copy cURL** copies the selected test as a command. Private, captured and generated values stay as `{{name}}` placeholders. Import understands POSIX shell quoting and common options. Pipes, form uploads (`-F`), data read from files, cookie files and unknown options are rejected. `-k` and `-L` are accepted but have no effect: certificates are still verified and redirects are not followed.
 
 Keyboard shortcuts (use Command on macOS): `Ctrl+Enter` runs the test, `Ctrl+Shift+Enter` runs the collection, `Ctrl+S` saves, `Ctrl+Shift+S` saves as and `Ctrl+O` opens.
 
 Start with `examples/pets.openapi.yaml`. It is only an import example; requests are never sent automatically. Use a disposable test environment before running any operation that modifies data.
+
+## Run from the command line or CI
+
+```powershell
+dotnet run --project .\src\Fetchly.App.Cli -- .\pets.fetchly.json --env Staging --junit results.xml --bail
+```
+
+`--env` selects an environment, `--junit` writes a JUnit XML report and `--bail` stops at the first failed test. Supply secrets as `FETCHLY_VAR_name` process variables. The exit code is 0 when every test passed, 1 when a test failed, and 2 when the collection could not run or was cancelled.
 
 ## Themes
 
@@ -39,7 +64,7 @@ Choose a theme from the picker in the header: **Graphite** (dark, amber; the def
 
 - OpenAPI **3.0.x and 3.1.x** operation discovery, root server URL, path/operation parameters, local JSON-pointer references encountered during operation discovery, tags, summaries and explicit JSON body examples.
 - Scalar is a documentation renderer, not a schema format. HTML import recognizes exactly one `<script id="api-reference" data-url="...">` pointing to a same-origin HTTP(S) definition. JavaScript configuration, embedded specs, other renderers, multiple definitions and cross-origin references require importing the underlying OpenAPI URL explicitly. No scripts are executed.
-- Definitions are limited to 5 MiB and nesting to 64 levels. YAML aliases are rejected. External references required for discovered operations are rejected; bundle such documents first. Request/response schemas are not evaluated, external schema references are not fetched, and example payloads are not synthesized from schemas.
+- Definitions are limited to 5 MiB and nesting to 64 levels. YAML aliases are rejected. External references required for discovered operations are rejected; bundle such documents first. Responses are not validated against schemas and external schema references are not fetched. Generated request bodies are limited to 8 levels and 500 values; a schema that cannot be used leaves the body empty.
 - Swagger 2.0, server-variable substitution, operation-specific servers, security-scheme automation, schema conformance checks, OAuth login/refresh, multipart editors, pre/post scripts, retries, load testing and multi-user live collaboration are not implemented. Parameter serialization and authentication remain explicit request authoring. Projects can be shared through Git.
 - Redirects are rejected for documentation import and not followed for test execution. Supply the final definition URL. Test responses are buffered up to 5 MiB and requests have a 30-second deadline; the configurable duration is an assertion threshold, not a network timeout.
 - Assertions inspect the complete bounded response. The UI previews up to 65,536 response characters per test and retains roughly 524,288 response characters across the collection, releasing older bodies with an explicit notice.
@@ -48,12 +73,13 @@ Choose a theme from the picker in the header: **Graphite** (dark, amber; the def
 
 Projects are plain text. Never put real secrets in shared variables, literal headers, URLs, bodies or check names and expectations before saving. For bearer authentication use `Authorization: Bearer {{token}}` and provide `token` as a private override or `FETCHLY_VAR_token`. HTTP(S) URLs with embedded username/password are rejected. Cookies, default OS credentials and redirects are disabled on the app-owned HTTP clients; normal TLS certificate validation stays enabled.
 
-Private override entry is masked by default and can be revealed for editing; masking is not encryption. Private override values and `FETCHLY_VAR_` values are redacted from visible results/errors, including check diagnostics, before truncation. This is best-effort exact-value masking, not a guarantee against encoded, transformed or third-party secrets echoed by a server. Responses can contain sensitive data: avoid copying them into shared systems without review. Imports never execute scripts or send test requests. Local/private API URLs are intentionally supported; import only trusted definitions and review the destination before pressing Run.
+Private override entry is masked by default and can be revealed for editing; masking is not encryption. Private override values and `FETCHLY_VAR_` values are redacted from visible results/errors, including check diagnostics, before truncation. This is best-effort exact-value masking, not a guarantee against encoded, transformed or third-party secrets echoed by a server. Captured values are not masked, so avoid showing captured tokens on shared screens or in reports. Responses can contain sensitive data: avoid copying them into shared systems without review. Imports never execute scripts or send test requests. Local/private API URLs are intentionally supported; import only trusted definitions and review the destination before pressing Run.
 
 ## Development
 
 - `src/Fetchly.App.Core`: portable project model, bounded OpenAPI/Scalar importer, atomic save/load and Fetchly/Softly execution adapter.
 - `src/Fetchly.App.Desktop`: Avalonia desktop UI, native local file dialogs, editing, cancellation, project lifecycle and result display.
+- `src/Fetchly.App.Cli`: command-line collection runner with JUnit output. CI builds it but does not package it.
 - `tests/Fetchly.App.Tests`: MSTest runner with Softly assertions and explicit per-test `ThrowIfFailed()` finalization. HTTP handlers are deterministic in-memory fixtures; tests do not depend on public APIs.
 - `scripts/Prepare-Fetchly.ps1`: legacy 0.1.0 source/package preparation with cache identity safeguards, retained with its regression tests. It is not used to restore the current app.
 
@@ -63,4 +89,4 @@ The CI definition builds and tests on Windows, Ubuntu and macOS and smoke-starts
 
 ### Dependency provenance
 
-The app pins package ID `Fetchly` to version `0.2.0` from nuget.org. The legacy 0.1.0 bootstrap is retained only for its historical cache-conflict safeguards; its local feed is not a source for the current app.
+The app pins package ID `Fetchly` to version `1.0.0` from nuget.org. The legacy 0.1.0 bootstrap is retained only for its historical cache-conflict safeguards; its local feed is not a source for the current app.

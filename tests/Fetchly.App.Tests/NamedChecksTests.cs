@@ -85,7 +85,7 @@ public sealed class NamedChecksTests
     }
 
     [TestMethod]
-    public async Task VersionOneMigratesWithoutLosingAlwaysOnChecksAndVersionTwoRoundTrips()
+    public async Task VersionOneMigratesWithoutLosingAlwaysOnChecksAndCurrentVersionRoundTrips()
     {
         using var scope = TestLogs.BeginScope();
         var path = Path.Combine(Path.GetTempPath(), $"fetchly-checks-{Guid.NewGuid():N}.json");
@@ -93,7 +93,7 @@ public sealed class NamedChecksTests
         {
             await File.WriteAllTextAsync(path, """{"FormatVersion":1,"Tests":[{"Url":"https://example.com","ExpectedStatus":204,"MaxDurationMs":17}]}""");
             var project = await ProjectStore.LoadAsync(path);
-            project.FormatVersion.IsEqualTo(2);
+            project.FormatVersion.IsEqualTo(ApiProject.CurrentFormat);
             var test = project.Tests.Single();
             test.ExpectedStatus.IsEqualTo(204);
             test.MaxDurationMs.IsEqualTo(17);
@@ -110,7 +110,7 @@ public sealed class NamedChecksTests
             loaded.Tests.Single().Checks.Single().Kind.IsEqualTo("JSON missing");
             await File.WriteAllTextAsync(path, """{"Tests":[{"ExpectedStatus":202,"MaxDurationMs":20}]}""");
             var unversioned = await ProjectStore.LoadAsync(path);
-            unversioned.FormatVersion.IsEqualTo(2);
+            unversioned.FormatVersion.IsEqualTo(ApiProject.CurrentFormat);
             unversioned.Tests.Single().ExpectedStatus.IsEqualTo(202);
             await File.WriteAllTextAsync(path, """{"FormatVersion":1,"Tests":[{"Checks":[{"Name":"not legacy"}]}]}""");
             await Assertions.ThrowsAsync<InvalidDataException>(() => ProjectStore.LoadAsync(path), "Reject named checks in version 1");

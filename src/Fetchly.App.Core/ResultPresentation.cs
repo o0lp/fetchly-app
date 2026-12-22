@@ -31,6 +31,9 @@ public static class ResultPresentation
             Name = Clean(result.Name)!,
             Error = Clean(result.Error),
             Body = PreviewBody(result.Body, values),
+            Request = Clean(result.Request)!,
+            Headers = result.Headers.Select(header => KeyValuePair.Create(header.Key, Clean(header.Value)!)).ToArray(),
+            Captured = result.Captured.ToDictionary(pair => pair.Key, pair => Clean(pair.Value)!),
             Checks = result.Checks.Select(check => check with
             {
                 Name = Clean(check.Name)!,

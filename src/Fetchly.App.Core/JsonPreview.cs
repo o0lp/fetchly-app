@@ -61,7 +61,7 @@ public static class JsonPreview
         tokens.Add(new(open, JsonTokenKind.Plain));
         if (isObject)
             foreach (var property in value.EnumerateObject())
-                Write(property.Value, $"{path}.{property.Name}", depth + 1, property.Name, --remaining > 0 ? "," : "", lines);
+                Write(property.Value, JsonPath.Child(path, property.Name), depth + 1, property.Name, --remaining > 0 ? "," : "", lines);
         else
         {
             var index = 0;

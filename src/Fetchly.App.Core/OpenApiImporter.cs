@@ -144,7 +144,7 @@ public sealed partial class OpenApiImporter
                         var value = Resolve(root, parameter);
                         parameters.Add($"{Text(value?["in"])}: {Text(value?["name"])}{(Text(value?["required"]) == "true" ? " (required)" : "")}");
                     }
-                var body = Resolve(root, operation?["requestBody"])?["content"]?["application/json"]?["example"];
+                var body = ExampleBody(root, Resolve(root, operation?["requestBody"])?["content"]?["application/json"]);
                 var successStatus = (operation?["responses"] as JsonObject)?.Select(pair =>
                     int.TryParse(pair.Key, out var code) && code is >= 200 and <= 299 ? code : 0)
                     .Where(code => code > 0).OrderBy(code => code).FirstOrDefault() ?? 0;
@@ -161,6 +161,15 @@ public sealed partial class OpenApiImporter
             }
         }
         return project;
+    }
+
+    private static JsonNode? ExampleBody(JsonObject root, JsonNode? media)
+    {
+        if (media is not JsonObject) return null;
+        if (media["example"] is { } example) return example;
+        if ((media["examples"] as JsonObject)?.FirstOrDefault().Value is { } named && Resolve(root, named)?["value"] is { } value)
+            return value;
+        return new SchemaSample(node => Resolve(root, node)).Create(media["schema"]);
     }
 
     private static JsonNode? Resolve(JsonObject root, JsonNode? node)
