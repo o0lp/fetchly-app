@@ -3,7 +3,20 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <PackageId>Fetchly.App.Core</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>o0lp</Authors>
+    <Description>Load and run Fetchly API test projects from .NET test automation.</Description>
+    <PackageTags>api;testing;mstest;ui-automation;http</PackageTags>
+    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/o0lp/fetchly-app</RepositoryUrl>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE.md;..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSES\*.md" Pack="true" PackagePath="LICENSES\" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Fetchly" Version="1.0.0" />
     <PackageReference Include="Softly" Version="0.4.0" />
