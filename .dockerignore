@@ -1,0 +1,8 @@
+*
+!NuGet.Config
+!LICENSE.md
+!THIRD-PARTY-NOTICES.md
+!LICENSES
+!src
+**/bin
+**/obj

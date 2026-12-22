@@ -56,6 +56,36 @@ dotnet run --project .\src\Fetchly.App.Cli -- .\pets.fetchly.json --env Staging 
 
 `--env` selects an environment, `--junit` writes a JUnit XML report and `--bail` stops at the first failed test. Supply secrets as `FETCHLY_VAR_name` process variables. The exit code is 0 when every test passed, 1 when a test failed, and 2 when the collection could not run or was cancelled.
 
+The runner can also be packed as a .NET tool or built as a container image. Neither is published yet.
+
+```sh
+dotnet pack src/Fetchly.App.Cli -c Release -o artifacts/cli
+dotnet tool install Fetchly.Cli --tool-path artifacts/tool --source "$PWD/artifacts/cli"
+artifacts/tool/fetchly pets.fetchly.json
+
+docker build -t fetchly-cli .
+docker run --rm -v "$PWD:/work" -e FETCHLY_VAR_token fetchly-cli pets.fetchly.json
+```
+
+The container runs as a non-root user. To write a JUnit report into a mounted folder, add `--user "$(id -u):$(id -g)"`.
+
+### GitHub Actions
+
+```yaml
+- uses: actions/checkout@v4
+- uses: o0lp/fetchly-app@main # pin a release tag or commit in real use
+  with:
+    project: tests/pets.fetchly.json
+    environment: Staging
+    junit: results.xml
+  env:
+    FETCHLY_VAR_token: ${{ secrets.API_TOKEN }}
+```
+
+The action builds the runner from source on each run and installs the .NET 10 SDK. Set `bail: true` to stop at the first failed test.
+
+Other CI systems can run the tool or image and collect the JUnit report.
+
 ## Themes
 
 Choose a theme from the picker in the header: **Graphite** (dark, amber; the default), **Cobalt** (light, blue) or **Petrol** (dark teal, coral). It applies immediately and is remembered per user in `Fetchly/settings.json` under the user's application-data folder (`%APPDATA%` on Windows, `~/.config` on Linux). It is never written to project files.
@@ -79,7 +109,7 @@ Private override entry is masked by default and can be revealed for editing; mas
 
 - `src/Fetchly.App.Core`: portable project model, bounded OpenAPI/Scalar importer, atomic save/load and Fetchly/Softly execution adapter.
 - `src/Fetchly.App.Desktop`: Avalonia desktop UI, native local file dialogs, editing, cancellation, project lifecycle and result display.
-- `src/Fetchly.App.Cli`: command-line collection runner with JUnit output. CI builds it but does not package it.
+- `src/Fetchly.App.Cli`: command-line collection runner with JUnit output. CI packs it, builds its image and runs both, plus the GitHub Action, against a local server.
 - `tests/Fetchly.App.Tests`: MSTest runner with Softly assertions and explicit per-test `ThrowIfFailed()` finalization. HTTP handlers are deterministic in-memory fixtures; tests do not depend on public APIs.
 - `scripts/Prepare-Fetchly.ps1`: legacy 0.1.0 source/package preparation with cache identity safeguards, retained with its regression tests. It is not used to restore the current app.
 
@@ -90,3 +120,7 @@ The CI definition builds and tests on Windows, Ubuntu and macOS and smoke-starts
 ### Dependency provenance
 
 The app pins package ID `Fetchly` to version `1.0.0` from nuget.org. The legacy 0.1.0 bootstrap is retained only for its historical cache-conflict safeguards; its local feed is not a source for the current app.
+
+## Licence
+
+Free for individuals, students, noncommercial organizations and companies with fewer than 100 people and less than 1,000,000 USD annual revenue (2019 dollars). Other companies need a commercial licence. See [LICENSE.md](LICENSE.md) for the terms. The separate Fetchly library is MIT licensed.

@@ -1,0 +1,19 @@
+{
+  "FormatVersion": 3,
+  "Name": "CI smoke",
+  "BaseUrl": "http://127.0.0.1:8099",
+  "Tests": [
+    {
+      "Name": "Capture a value",
+      "Url": "{{baseUrl}}/ci-smoke.fetchly.json",
+      "Captures": "project = $.Name"
+    },
+    {
+      "Name": "Use the captured value",
+      "Url": "{{baseUrl}}/ci-smoke.fetchly.json?name={{project}}",
+      "Checks": [
+        { "Name": "Same project", "Kind": "JSON contains", "Path": "$.Name", "Expected": "{{project}}" }
+      ]
+    }
+  ]
+}
