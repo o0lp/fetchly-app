@@ -4,7 +4,22 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>fetchly</ToolCommandName>
+    <PackageId>Fetchly.Cli</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>o0lp</Authors>
+    <Description>Runs Fetchly API test collections from the command line and CI, with JUnit reports.</Description>
+    <PackageTags>api;testing;http;ci;junit</PackageTags>
+    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/o0lp/fetchly-app</RepositoryUrl>
+    <RollForward>Major</RollForward>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="..\..\LICENSE.md;..\..\THIRD-PARTY-NOTICES.md;README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSES\*.md" Pack="true" PackagePath="LICENSES\" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fetchly.App.Core\Fetchly.App.Core.csproj" />
   </ItemGroup>

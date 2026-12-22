@@ -7,7 +7,7 @@ namespace Fetchly.App.Cli;
 public static class RunCommand
 {
     private const string Usage = """
-        Usage: Fetchly.App.Cli <project.fetchly.json> [options]
+        Usage: fetchly <project.fetchly.json> [options]
 
           --env <name>      Environment to use (default: Default)
           --junit <path>    Write a JUnit XML report

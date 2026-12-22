@@ -1,0 +1,38 @@
+name: Fetchly API tests
+description: Run a Fetchly API test collection and write a JUnit report.
+inputs:
+  project:
+    description: Path to the .fetchly.json project.
+    required: true
+  environment:
+    description: Environment to use.
+    default: Default
+  junit:
+    description: Path for a JUnit XML report. Leave empty for no report.
+    default: ''
+  bail:
+    description: Set to true to stop after the first failed test.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+    - name: Build Fetchly CLI
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: dotnet build src/Fetchly.App.Cli -c Release --nologo -v quiet
+    - name: Run collection
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_PROJECT: ${{ inputs.project }}
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_JUNIT: ${{ inputs.junit }}
+        INPUT_BAIL: ${{ inputs.bail }}
+      run: |
+        args=("$INPUT_PROJECT" --env "$INPUT_ENVIRONMENT")
+        if [ -n "$INPUT_JUNIT" ]; then args+=(--junit "$INPUT_JUNIT"); fi
+        if [ "$INPUT_BAIL" = true ]; then args+=(--bail); fi
+        dotnet "$ACTION_PATH/src/Fetchly.App.Cli/bin/Release/net10.0/Fetchly.App.Cli.dll" "${args[@]}"

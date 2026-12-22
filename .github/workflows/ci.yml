@@ -66,3 +66,38 @@ jobs:
           name: Fetchly.App-win-x64
           path: artifacts/Fetchly.App-win-x64.zip
           if-no-files-found: error
+
+  cli:
+    name: CLI tool, image & action
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Serve the smoke project
+        run: |
+          python3 -m http.server 8099 --bind 127.0.0.1 --directory examples >/dev/null 2>&1 &
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS -o /dev/null http://127.0.0.1:8099/ci-smoke.fetchly.json
+      - name: Pack, install and run the tool
+        run: |
+          dotnet pack src/Fetchly.App.Cli -c Release -o artifacts/cli --nologo
+          dotnet tool install Fetchly.Cli --tool-path artifacts/tool --source "$PWD/artifacts/cli"
+          artifacts/tool/fetchly examples/ci-smoke.fetchly.json
+      - name: Build and run the image
+        run: |
+          docker build -t fetchly-cli .
+          docker run --rm --network host -v "$PWD/examples:/work:ro" fetchly-cli ci-smoke.fetchly.json
+      - name: Run the action
+        uses: ./
+        with:
+          project: examples/ci-smoke.fetchly.json
+          junit: artifacts/results.xml
+      - name: Check the report
+        run: grep -q 'tests="2" failures="0"' artifacts/results.xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fetchly.Cli
+          path: artifacts/cli/*.nupkg
+          if-no-files-found: error
