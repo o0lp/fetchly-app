@@ -86,6 +86,20 @@ The action builds the runner from source on each run and installs the .NET 10 SD
 
 Other CI systems can run the tool or image and collect the JUnit report.
 
+## Use Fetchly definitions from C# UI tests
+
+The `Fetchly.App.Core` library loads a saved `.fetchly.json` project at runtime. A C# test can run a named API setup test and read its response captures for browser or desktop UI automation, without recreating the HTTP calls in C#.
+
+```csharp
+using var api = await FetchlyScenario.LoadAsync("tests/checkout.fetchly.json", "QA");
+var setup = await api.RunAsync("Create checkout");
+Assert.IsTrue(setup.Passed, setup.Error);
+var checkoutId = api.GetVariable("checkoutId");
+await OpenCheckoutUiAsync(checkoutId);
+```
+
+See [`src/Fetchly.App.Core/README.md`](src/Fetchly.App.Core/README.md) for a complete MSTest example, variables and parallel test guidance. `Fetchly.App.Core` can be packed locally with `dotnet pack src/Fetchly.App.Core`; it is not published on NuGet yet.
+
 ## Themes
 
 Choose a theme from the picker in the header: **Graphite** (dark, amber; the default), **Cobalt** (light, blue) or **Petrol** (dark teal, coral). It applies immediately and is remembered per user in `Fetchly/settings.json` under the user's application-data folder (`%APPDATA%` on Windows, `~/.config` on Linux). It is never written to project files.
