@@ -1,23 +1,16 @@
-using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
-using Avalonia.Data;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Fetchly.App.Core;
 
 namespace Fetchly.App.Desktop;
 
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     private readonly HttpClient importClient = new(new HttpClientHandler
     {
@@ -27,270 +20,24 @@ public sealed class MainWindow : Window
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
     })
     { Timeout = TimeSpan.FromSeconds(30) };
-    private readonly ObservableCollection<ApiOperation> operations = [];
-    private readonly ObservableCollection<ApiTest> tests = [];
-    private readonly ObservableCollection<ApiCheck> checks = [];
+    private readonly List<TestRow> rows = [];
     private ApiProject project = new();
-    private ApiTest? active;
+    private TestRow? activeRow;
+    private ApiTest? active => activeRow?.Test;
     private ApiCheck? activeCheck;
     private string? projectPath;
     private CancellationTokenSource? runCancellation;
     private ITestRunner? runner;
     private bool loading;
-    private bool dirty;
+    private bool busy;
     private bool closingConfirmed;
-    private readonly List<Control> busyControls = [];
-    private readonly TextBox source = Input("https://example.com/openapi.json");
-    private readonly TextBox search = Input("Filter operations...");
-    private readonly TextBox projectName = Input("Project name");
-    private readonly TextBox baseUrl = Input("https://api.example.com");
-    private readonly TextBox name = Input("Test name");
-    private readonly ComboBox method = new() { ItemsSource = new[] { "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE" }, SelectedIndex = 0, MinWidth = 115 };
-    private readonly TextBox url = Input("{{baseUrl}}/resource?query=value");
-    private readonly TextBox headers = Input("Content-Type: application/json", true);
-    private readonly TextBox body = Input("Request body", true);
-    private readonly TextBox status = Input("200");
-    private readonly TextBox contains = Input("Optional response text");
-    private readonly TextBox jsonPath = Input("Optional JSON path, e.g. $.data.id");
-    private readonly TextBox jsonValue = Input("Expected JSON value, e.g. 42 or \"ready\"");
-    private readonly TextBox maxDuration = Input("5000");
-    private readonly TextBox variables = Input("tenant=demo\nresourceId=123", true);
-    private readonly TextBox privateVariables = Input("token=... (memory only)", true);
-    private readonly ListBox checkList = new() { MinHeight = 100, MaxHeight = 180 };
-    private readonly TextBox checkName = Input("Check name");
-    private readonly ComboBox checkKind = new() { ItemsSource = ApiCheck.Kinds, SelectedIndex = 3 };
-    private readonly TextBox checkPath = Input("$.data.id");
-    private readonly TextBox checkExpected = Input("Expected value");
-    private readonly TextBox output = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, FontFamily = FontFamily.Parse("monospace"), MinHeight = 180 };
-    private readonly TextBlock message = new() { Text = "Ready. Import an OpenAPI definition or create a test.", TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock operationDetail = new() { TextWrapping = TextWrapping.Wrap, Opacity = 0.7 };
-    private readonly ListBox operationList = new() { MinHeight = 120 };
-    private readonly ListBox testList = new() { MinHeight = 100 };
-    private readonly Button cancel = new() { Content = "Cancel run", IsEnabled = false };
-    private readonly Grid editor;
-
-    public MainWindow()
+    private bool dirty
     {
-        Title = "Fetchly / API test studio";
-        Width = 1280;
-        Height = 880;
-        MinWidth = 800;
-        MinHeight = 600;
-        Background = new SolidColorBrush(Color.Parse("#101722"));
-        operationList.ItemsSource = operations;
-        testList.ItemsSource = tests;
-        checkList.ItemsSource = checks;
-        checkList.ItemTemplate = new FuncDataTemplate<ApiCheck>((_, _) => new TextBlock
-        {
-            [!TextBlock.TextProperty] = new Binding(nameof(ApiCheck.Name))
-        });
-        testList.ItemTemplate = new FuncDataTemplate<ApiTest>((_, _) => new TextBlock
-        {
-            [!TextBlock.TextProperty] = new Binding(nameof(ApiTest.Name))
-        });
-        var top = new StackPanel
-        {
-            Spacing = 12,
-            Children =
-            {
-                new TextBlock { Text = "FETCHLY   /   API TEST STUDIO", FontSize = 23, FontWeight = FontWeight.Bold },
-                Row(Action("New workspace", NewWorkspaceAsync), Action("Open project", OpenProjectAsync),
-                    Action("Save project", SaveProjectAsync), Action("Save as", () => SaveProjectAsync(true))),
-                new Grid
-                {
-                    ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
-                    ColumnSpacing = 8,
-                    Children = { At(source, 0), At(Action("Import URL", ImportUrlAsync), 1), At(Action("Import file", ImportFileAsync), 2) }
-                }
-            }
-        };
-        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,Auto,*,Auto"), RowSpacing = 8 };
-        left.Children.Add(At(new TextBlock { Text = "API OPERATIONS", FontWeight = FontWeight.Bold }, row: 0));
-        left.Children.Add(At(search, row: 1));
-        left.Children.Add(At(operationList, row: 2));
-        left.Children.Add(At(Action("Create test from operation", CreateFromOperationAsync), row: 3));
-        left.Children.Add(At(new TextBlock { Text = "SAVED TEST CASES", FontWeight = FontWeight.Bold, Margin = new Thickness(0, 12, 0, 0) }, row: 4));
-        left.Children.Add(At(testList, row: 5));
-        left.Children.Add(At(Row(Action("+ Test", NewTestAsync), Action("Duplicate", DuplicateAsync), Action("Delete", DeleteAsync)), row: 6));
-
-        var requestTab = new ScrollViewer
-        {
-            Content = Stack(Label("Test name", name), Label("Method and URL (query parameters go in the URL)", new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-                ColumnSpacing = 8,
-                Children = { At(method), At(url, 1) }
-            }),
-                operationDetail, Label("Headers - one Name: value per line", headers), Label("Body", body))
-        };
-        var assertionTab = new ScrollViewer
-        {
-            Content = Stack(Note("Every test always checks status and duration. Add named checks for additional expectations."),
-                Label("Expected HTTP status", status), Label("Maximum duration (milliseconds)", maxDuration),
-                Label("Response must contain (optional, case-sensitive)", contains),
-                Label("JSON path (optional: $.property.child or $.items[0].id)", jsonPath),
-                Label("Expected value (JSON literal)", jsonValue),
-                Label("Additional named checks", checkList),
-                Row(Action("+ Check", AddCheckAsync), Action("Duplicate", DuplicateCheckAsync),
-                    Action("Remove", RemoveCheckAsync), Action("Move up", () => MoveCheckAsync(-1)),
-                    Action("Move down", () => MoveCheckAsync(1))),
-                Label("Check name", checkName), Label("Check type", checkKind),
-                Label("JSON path (for JSON checks)", checkPath),
-                Label("Expected value (JSON literal, type, status, milliseconds or text)", checkExpected),
-                Note("JSON types: object, array, string, number, boolean, null. Exists and missing do not use an expected value."),
-                Note("All configured assertions must pass. Tests run sequentially; no scripts are executed."))
-        };
-        privateVariables.PasswordChar = '*';
-        var showPrivate = new CheckBox { Content = "Show private overrides" };
-        showPrivate.IsCheckedChanged += (_, _) => privateVariables.PasswordChar = showPrivate.IsChecked == true ? '\0' : '*';
-        var environmentTab = new ScrollViewer
-        {
-            Content = Stack(Label("Workspace name", projectName), Label("Base URL", baseUrl),
-                Label("Shared variables - name=value, saved with the project", variables),
-                Label("Private overrides - name=value, memory only", privateVariables),
-                showPrivate,
-                Note("Use {{name}} in URLs, headers and bodies. {{baseUrl}} is provided automatically. Private overrides take precedence. Environment variables named FETCHLY_VAR_name also override shared variables."),
-                Note("Never save real credentials in the request or shared variables. Use Authorization: Bearer {{token}} with a private override. Projects contain plain text, not an encrypted vault."))
-        };
-        editor = new Grid { RowDefinitions = new RowDefinitions("*,Auto,*"), RowSpacing = 12 };
-        editor.Children.Add(At(new TabControl
-        {
-            Items =
-        {
-            new TabItem { Header = "Request", Content = requestTab },
-            new TabItem { Header = "Assertions", Content = assertionTab },
-            new TabItem { Header = "Environment", Content = environmentTab }
-        }
-        }, row: 0));
-        editor.Children.Add(At(Row(Action("Run selected", () => RunAsync(false)), Action("Run collection", () => RunAsync(true)), cancel), row: 1));
-        editor.Children.Add(At(output, row: 2));
-        var middle = new Grid { ColumnDefinitions = new ColumnDefinitions("340,Auto,*"), ColumnSpacing = 16 };
-        middle.Children.Add(At(left, 0));
-        middle.Children.Add(At(new GridSplitter { Width = 4, Background = Brushes.DimGray, ResizeDirection = GridResizeDirection.Columns }, 1));
-        middle.Children.Add(At(editor, 2));
-        Content = new Grid
-        {
-            Margin = new Thickness(24),
-            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            RowSpacing = 18,
-            Children = { At(top, row: 0), At(middle, row: 1), At(message, row: 2) }
-        };
-        url.MinWidth = 80;
-        headers.Height = 115;
-        body.Height = 170;
-        variables.Height = 140;
-        privateVariables.Height = 110;
-        operationList.SelectionChanged += (_, _) =>
-        {
-            if (operationList.SelectedItem is ApiOperation op)
-                operationDetail.Text = $"{op.Tag}: {op.Summary}\n{string.Join(", ", op.Parameters)}";
-        };
-        testList.SelectionChanged += (_, _) =>
-        {
-            if (loading) return;
-            if (active is not null && !HasValidNumbers())
-            {
-                loading = true;
-                testList.SelectedItem = active;
-                loading = false;
-                message.Text = "Fix the expected status (100-599) and duration (1-300000 ms) before changing tests.";
-                return;
-            }
-            CaptureStrings();
-            active = testList.SelectedItem as ApiTest;
-            ShowTest();
-        };
-        checkList.SelectionChanged += (_, _) =>
-        {
-            if (loading) return;
-            activeCheck = checkList.SelectedItem as ApiCheck;
-            ShowCheck();
-        };
-        foreach (var field in new[] { checkName, checkPath, checkExpected })
-            field.PropertyChanged += (_, args) =>
-            {
-                if (!loading && activeCheck is not null && args.Property == TextBox.TextProperty)
-                {
-                    activeCheck.Name = checkName.Text ?? "";
-                    activeCheck.Path = checkPath.Text ?? "";
-                    activeCheck.Expected = checkExpected.Text ?? "";
-                    dirty = true;
-                }
-            };
-        checkKind.SelectionChanged += (_, _) =>
-        {
-            if (!loading && activeCheck is not null && checkKind.SelectedItem is string kind)
-            {
-                activeCheck.Kind = kind;
-                dirty = true;
-            }
-        };
-        search.TextChanged += (_, _) => FilterOperations();
-        foreach (var field in new[] { name, url, headers, body, status, contains, jsonPath, jsonValue, maxDuration, variables, projectName, baseUrl })
-            field.PropertyChanged += (_, args) =>
-            {
-                if (!loading && args.Property == TextBox.TextProperty)
-                {
-                    dirty = true;
-                    CaptureStrings();
-                }
-            };
-        method.SelectionChanged += (_, _) => { if (!loading) { dirty = true; CaptureStrings(); } };
-        cancel.Click += (_, _) => runCancellation?.Cancel();
-        Closing += async (_, args) =>
-        {
-            if (closingConfirmed) return;
-            args.Cancel = true;
-            if (runCancellation is not null)
-            {
-                message.Text = "Cancel the active run before closing.";
-                return;
-            }
-            if (await ConfirmDiscardAsync())
-            {
-                closingConfirmed = true;
-                Dispatcher.UIThread.Post(Close);
-            }
-        };
-        Closed += (_, _) => { runCancellation?.Cancel(); importClient.Dispose(); (runner as IDisposable)?.Dispose(); };
-        LoadProject(new ApiProject());
+        get;
+        set { field = value; unsavedLabel.IsVisible = value; }
     }
 
     public void SetRunner(ITestRunner testRunner) => runner = testRunner;
-
-    private static TextBox Input(string watermark, bool multiline = false) => new()
-    {
-        Watermark = watermark,
-        AcceptsReturn = multiline,
-        HorizontalAlignment = HorizontalAlignment.Stretch,
-        MinWidth = 80
-    };
-
-    private static TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Opacity = 0.7 };
-    private static StackPanel Stack(params Control[] children)
-    {
-        var panel = new StackPanel { Spacing = 12, Margin = new Thickness(0, 12, 8, 12) };
-        foreach (var child in children) panel.Children.Add(child);
-        return panel;
-    }
-    private static StackPanel Label(string text, Control child)
-    {
-        AutomationProperties.SetName(child, text);
-        return new() { Spacing = 5, Children = { new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, child } };
-    }
-    private static WrapPanel Row(params Control[] children)
-    {
-        var panel = new WrapPanel { Orientation = Orientation.Horizontal };
-        foreach (var child in children) child.Margin = new Thickness(0, 0, 8, 8);
-        foreach (var child in children) panel.Children.Add(child);
-        return panel;
-    }
-    private static T At<T>(T control, int column = 0, int row = 0) where T : Control
-    {
-        Grid.SetColumn(control, column);
-        Grid.SetRow(control, row);
-        return control;
-    }
 
     private Button Action(string text, Func<Task> action)
     {
@@ -302,6 +49,9 @@ public sealed class MainWindow : Window
 
     private async Task GuardAsync(Func<Task> action)
     {
+        if (busy) return;
+        busy = true;
+        message.Classes.Set("error", false);
         foreach (var control in busyControls) control.IsEnabled = false;
         try { await action(); }
         catch (OperationCanceledException) { message.Text = "Cancelled. No further requests will be sent."; }
@@ -309,10 +59,13 @@ public sealed class MainWindow : Window
             JsonException or InvalidOperationException or ArgumentException or FormatException or NotSupportedException)
         {
             message.Text = $"Error: {Redact(ex.Message)}";
+            message.Classes.Set("error", true);
         }
         finally
         {
             foreach (var control in busyControls) control.IsEnabled = true;
+            runCollection.IsEnabled = rows.Count > 0;
+            busy = false;
         }
     }
 
@@ -321,6 +74,8 @@ public sealed class MainWindow : Window
         if (loading) return;
         project.Name = projectName.Text ?? "";
         project.BaseUrl = baseUrl.Text ?? "";
+        workspaceLabel.Text = project.Name;
+        serverLabel.Text = project.BaseUrl;
         if (active is null) return;
         active.Name = name.Text ?? "";
         active.Method = method.SelectedItem as string ?? "GET";
@@ -348,12 +103,44 @@ public sealed class MainWindow : Window
         }
 
         project.Variables = RequestVariables.ParseLines(variables.Text ?? "");
-        project.Tests = tests.ToList();
+        project.Tests = rows.Select(row => row.Test).ToList();
     }
 
     private bool HasValidNumbers() =>
         int.TryParse(status.Text, out var code) && code is >= 100 and <= 599 &&
         int.TryParse(maxDuration.Text, out var duration) && duration is >= 1 and <= 300000;
+
+    private void SelectTest()
+    {
+        if (loading) return;
+        if (active is not null && !HasValidNumbers())
+        {
+            loading = true;
+            testList.SelectedItem = activeRow;
+            loading = false;
+            message.Text = "Fix the expected status (100-599) and duration (1-300000 ms) before changing tests.";
+            message.Classes.Set("error", true);
+            return;
+        }
+        CaptureStrings();
+        activeRow = testList.SelectedItem as TestRow;
+        ShowTest();
+    }
+
+    private void TestEdited()
+    {
+        dirty = true;
+        RefreshSummary();
+        if (activeRow is not { Result: not null, Stale: false }) return;
+        activeRow.Stale = true;
+        results.Show(activeRow);
+    }
+
+    private void EnvironmentEdited()
+    {
+        foreach (var row in rows) row.Stale = row.Result is not null;
+        results.Show(activeRow);
+    }
 
     private void ShowTest()
     {
@@ -375,6 +162,9 @@ public sealed class MainWindow : Window
         loading = false;
         checkList.SelectedItem = checks.FirstOrDefault();
         ShowCheck();
+        foreach (var control in testFields) control.IsEnabled = active is not null;
+        RefreshSummary();
+        results.Show(activeRow);
     }
 
     private void ShowCheck()
@@ -386,6 +176,8 @@ public sealed class MainWindow : Window
         checkExpected.Text = activeCheck?.Expected ?? "";
         foreach (var control in new Control[] { checkName, checkKind, checkPath, checkExpected })
             control.IsEnabled = activeCheck is not null;
+        checkEditor.IsVisible = checks.Count > 0;
+        noChecks.IsVisible = checks.Count == 0;
         loading = false;
     }
 
@@ -396,8 +188,9 @@ public sealed class MainWindow : Window
         active.Checks.Add(check);
         checks.Add(check);
         checkList.SelectedItem = check;
-        dirty = true;
-        checkName.Focus();
+        TestEdited();
+        editorTabs.SelectedIndex = 2;
+        Dispatcher.UIThread.Post(() => { checkName.Focus(); checkName.SelectAll(); }, DispatcherPriority.Background);
         return Task.CompletedTask;
     }
 
@@ -410,7 +203,7 @@ public sealed class MainWindow : Window
         active.Checks.Insert(index, check);
         checks.Insert(index, check);
         checkList.SelectedItem = check;
-        dirty = true;
+        TestEdited();
         return Task.CompletedTask;
     }
 
@@ -422,7 +215,7 @@ public sealed class MainWindow : Window
         checks.RemoveAt(index);
         checkList.SelectedItem = checks.ElementAtOrDefault(Math.Min(index, checks.Count - 1));
         if (checks.Count == 0) { activeCheck = null; ShowCheck(); }
-        dirty = true;
+        TestEdited();
         return Task.CompletedTask;
     }
 
@@ -437,7 +230,7 @@ public sealed class MainWindow : Window
         active.Checks.Insert(target, selected);
         checks.Move(index, target);
         checkList.SelectedItem = selected;
-        dirty = true;
+        TestEdited();
         return Task.CompletedTask;
     }
 
@@ -445,17 +238,22 @@ public sealed class MainWindow : Window
     {
         loading = true;
         project = value;
-        active = null;
-        tests.Clear();
-        foreach (var test in project.Tests) tests.Add(test);
+        activeRow = null;
+        rows.Clear();
+        rows.AddRange(project.Tests.Select(test => new TestRow(test)));
+        testSearch.Text = "";
+        search.Text = "";
         projectName.Text = project.Name;
         baseUrl.Text = project.BaseUrl;
         variables.Text = string.Join('\n', project.Variables.Select(pair => $"{pair.Key}={pair.Value}"));
         privateVariables.Text = "";
-        output.Text = "";
+        workspaceLabel.Text = project.Name;
+        serverLabel.Text = project.BaseUrl;
         FilterOperations();
+        FilterTests();
+        sidebarTabs.SelectedIndex = rows.Count == 0 && project.Operations.Count > 0 ? 1 : 0;
         loading = false;
-        testList.SelectedItem = tests.FirstOrDefault();
+        testList.SelectedItem = rows.FirstOrDefault();
         ShowTest();
         dirty = false;
         Title = $"Fetchly / {project.Name}";
@@ -467,6 +265,21 @@ public sealed class MainWindow : Window
         var filter = search.Text ?? "";
         foreach (var op in project.Operations.Where(op => op.ToString().Contains(filter, StringComparison.OrdinalIgnoreCase)))
             operations.Add(op);
+        operationCount.Text = $"{project.Operations.Count}";
+    }
+
+    private void FilterTests()
+    {
+        var wasLoading = loading;
+        loading = true;
+        var filter = testSearch.Text ?? "";
+        visibleRows.Clear();
+        foreach (var row in rows.Where(row => $"{row.Method} {row.Test.Name}".Contains(filter, StringComparison.OrdinalIgnoreCase)))
+            visibleRows.Add(row);
+        testList.SelectedItem = activeRow is not null && visibleRows.Contains(activeRow) ? activeRow : null;
+        testCount.Text = $"{rows.Count}";
+        if (!busy) runCollection.IsEnabled = rows.Count > 0;
+        loading = wasLoading;
     }
 
     private async Task<bool> ConfirmDiscardAsync()
@@ -477,12 +290,12 @@ public sealed class MainWindow : Window
         {
             Title = "Unsaved workspace",
             Width = 420,
-            Height = 160,
+            SizeToContent = SizeToContent.Height,
             CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
-        var discard = new Button { Content = "Discard changes" };
-        var keep = new Button { Content = "Keep editing" };
+        var discard = new Button { Content = "Discard changes", Classes = { "outline" } };
+        var keep = new Button { Content = "Keep editing", IsDefault = true, IsCancel = true, Classes = { "primary" } };
         discard.Click += (_, _) => { decision = true; dialog.Close(); };
         keep.Click += (_, _) => dialog.Close();
         dialog.Content = new StackPanel
@@ -585,7 +398,7 @@ public sealed class MainWindow : Window
             Name = $"{op.Method} {op.Path}",
             Method = op.Method,
             Url = "{{baseUrl}}" + Regex.Replace(op.Path, @"\{([^{}]+)\}", "{{$1}}"),
-            Body = op.Body,
+            Body = JsonPreview.Indent(op.Body),
             Headers = op.Body.Length > 0 ? "Content-Type: application/json" : "",
             ExpectedStatus = op.ExpectedStatus
         });
@@ -612,20 +425,28 @@ public sealed class MainWindow : Window
 
     private Task DeleteAsync()
     {
-        if (active is null) throw new InvalidOperationException("Select a test first.");
-        var removed = active;
-        active = null;
-        tests.Remove(removed);
-        testList.SelectedItem = tests.FirstOrDefault();
-        ShowTest();
+        if (activeRow is null) throw new InvalidOperationException("Select a test first.");
+        var index = rows.IndexOf(activeRow);
+        rows.RemoveAt(index);
+        activeRow = null;
+        FilterTests();
+        var next = rows.ElementAtOrDefault(Math.Min(index, rows.Count - 1));
+        testList.SelectedItem = next is not null && visibleRows.Contains(next) ? next : visibleRows.FirstOrDefault();
+        if (activeRow is null) ShowTest();
         dirty = true;
         return Task.CompletedTask;
     }
 
     private void AddTest(ApiTest test)
     {
-        tests.Add(test);
-        testList.SelectedItem = test;
+        var row = new TestRow(test);
+        rows.Add(row);
+        testSearch.Text = "";
+        FilterTests();
+        sidebarTabs.SelectedIndex = 0;
+        testList.SelectedItem = row;
+        testList.ScrollIntoView(row);
+        message.Text = "Test added. Press Ctrl+Enter to run it.";
         dirty = true;
     }
 
@@ -659,38 +480,54 @@ public sealed class MainWindow : Window
     {
         Capture();
         if (runner is null) throw new InvalidOperationException("Fetchly execution dependency has not been configured.");
-        var selected = collection ? tests.ToArray() : active is null ? [] : new[] { active };
+        var selected = collection ? rows.ToArray() : activeRow is null ? [] : new[] { activeRow };
         if (selected.Length == 0) throw new InvalidOperationException("Create or select a test first.");
         var values = GetVariables();
-        foreach (var test in selected) FetchlyTestRunner.ValidateRequest(test, values);
+        foreach (var row in selected) FetchlyTestRunner.ValidateRequest(row.Test, values);
         using var cancellation = new CancellationTokenSource();
         runCancellation = cancellation;
-        cancel.IsEnabled = true;
-        foreach (var control in new Control[] { name, method, url, headers, body, status, contains, jsonPath, jsonValue, maxDuration, variables, privateVariables, baseUrl, projectName, testList, operationList, checkList, checkName, checkKind, checkPath, checkExpected })
-            control.IsEnabled = false;
-        var report = new StringBuilder();
+        cancel.IsVisible = true;
+        runCollection.IsVisible = false;
+        // Tests stay selectable so finished results can be read while the rest of a collection runs.
+        editor.IsEnabled = false;
+        foreach (var row in selected) row.Reset();
         var passed = 0;
-        output.Text = "";
         try
         {
-            foreach (var test in selected)
+            foreach (var row in selected)
             {
                 cancellation.Token.ThrowIfCancellationRequested();
-                message.Text = Redact($"Running {test.Name}...");
-                var result = await runner.RunAsync(test, values, cancellation.Token);
+                message.Text = Redact($"Running {row.Test.Name}...");
+                row.Start();
+                results.Show(activeRow);
+                var result = await runner.RunAsync(row.Test, values, cancellation.Token);
                 if (result.Passed) passed++;
-                ResultPresentation.Append(report, result, PrivateValues());
-                output.Text = report.ToString();
+                row.Complete(ResultPresentation.Prepare(result, PrivateValues()));
+                BoundStoredBodies(row);
+                if (row == activeRow) results.Show(row);
             }
             message.Text = $"{passed}/{selected.Length} passed. {selected.Length - passed} failed.";
         }
         finally
         {
+            foreach (var row in selected)
+                if (row.State == RunState.Running) row.Reset();
             runCancellation = null;
-            cancel.IsEnabled = false;
-            foreach (var control in new Control[] { name, method, url, headers, body, status, contains, jsonPath, jsonValue, maxDuration, variables, privateVariables, baseUrl, projectName, testList, operationList, checkList, checkName, checkKind, checkPath, checkExpected })
-                control.IsEnabled = true;
-            ShowCheck();
+            cancel.IsVisible = false;
+            runCollection.IsVisible = true;
+            editor.IsEnabled = true;
+            results.Show(activeRow);
+        }
+    }
+
+    private void BoundStoredBodies(TestRow latest)
+    {
+        var total = latest.Result?.Body.Length ?? 0;
+        foreach (var row in Enumerable.Reverse(rows).Where(row => row != latest && row.Result is not null))
+        {
+            total += row.Result!.Body.Length;
+            if (total > ResultPresentation.ReportLimit)
+                row.DropBody("[Response body released to keep the desktop responsive. Run this test again to see it.]");
         }
     }
 }

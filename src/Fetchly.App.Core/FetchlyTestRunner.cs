@@ -57,32 +57,32 @@ public sealed partial class FetchlyTestRunner : ITestRunner, IDisposable
                 MaxDetailLength = 1000,
                 Redact = text => ResultPresentation.Redact(text, variables.Values)
             });
-            CheckResult Check(string name, string detail, Action assertion)
+            CheckResult Check(CheckResult outcome, Action assertion)
             {
                 var previous = scope.Log.AssertionFailCount;
                 assertion();
-                return new CheckResult(name, scope.Log.AssertionFailCount == previous, detail);
+                return outcome with { Passed = scope.Log.AssertionFailCount == previous };
             }
             var elapsed = response.Elapsed.TotalMilliseconds;
             var checks = new List<CheckResult>
             {
-                Check("HTTP status", $"Expected {test.ExpectedStatus}; received {(int)response.StatusCode}.",
+                Check(StatusCheck("HTTP status", test.ExpectedStatus, (int)response.StatusCode),
                     () => ((int)response.StatusCode).IsEqualTo(test.ExpectedStatus, "HTTP status")),
-                Check("Duration", $"{elapsed:F0} ms / {test.MaxDurationMs} ms maximum.",
+                Check(DurationCheck("Duration", test.MaxDurationMs, elapsed),
                     () => elapsed.IsLessThanOrEqualTo((double)test.MaxDurationMs, "Duration"))
             };
             if (test.Contains.Length > 0)
-                checks.Add(Check("Response text", "Case-sensitive substring match.",
+                checks.Add(Check(new("Response text", false, "Case-sensitive substring match.", test.Contains),
                     () => response.Content.ContainsText(test.Contains, false, "Response text")));
             if (test.JsonPath.Length > 0)
             {
                 var json = CheckJson(response.Content, test.JsonPath, test.JsonValue);
-                checks.Add(Check(json.Name, json.Detail, () => json.Passed.IsTrue("JSON value")));
+                checks.Add(Check(json, () => json.Passed.IsTrue("JSON value")));
             }
             foreach (var check in test.Checks)
             {
                 var outcome = EvaluateCheck(check, (int)response.StatusCode, elapsed, response.Content);
-                checks.Add(Check(check.Name, outcome.Detail, () => outcome.Passed.IsTrue(check.Name)));
+                checks.Add(Check(outcome, () => outcome.Passed.IsTrue(check.Name)));
             }
             return new TestResult(test.Name, (int)response.StatusCode, elapsed, response.Content, checks);
         }
@@ -176,17 +176,21 @@ public sealed partial class FetchlyTestRunner : ITestRunner, IDisposable
         }
     }
 
+    private static CheckResult StatusCheck(string name, int expected, int received) =>
+        new(name, received == expected, $"Expected {expected}; received {received}.", $"{expected}", $"{received}");
+
+    private static CheckResult DurationCheck(string name, int maximum, double elapsed) =>
+        new(name, elapsed <= maximum, $"{elapsed:F0} ms / {maximum} ms maximum.", $"at most {maximum} ms", $"{elapsed:F0} ms");
+
     private static CheckResult EvaluateCheck(ApiCheck check, int status, double elapsed, string content)
     {
         if (check.Kind == "HTTP status")
-            return new(check.Name, status == int.Parse(check.Expected, CultureInfo.InvariantCulture),
-                $"Expected {check.Expected}; received {status}.");
+            return StatusCheck(check.Name, int.Parse(check.Expected, CultureInfo.InvariantCulture), status);
         if (check.Kind == "Maximum duration")
-            return new(check.Name, elapsed <= int.Parse(check.Expected, CultureInfo.InvariantCulture),
-                $"{elapsed:F0} ms / {check.Expected} ms maximum.");
+            return DurationCheck(check.Name, int.Parse(check.Expected, CultureInfo.InvariantCulture), elapsed);
         if (check.Kind == "Response contains")
             return new(check.Name, content.Contains(check.Expected, StringComparison.Ordinal),
-                $"Expected response to contain: {check.Expected}");
+                $"Expected response to contain: {check.Expected}", check.Expected);
         try
         {
             using var document = JsonDocument.Parse(content);
@@ -206,8 +210,9 @@ public sealed partial class FetchlyTestRunner : ITestRunner, IDisposable
             }
             if (check.Kind == "JSON exists" || check.Kind == "JSON missing")
                 return new(check.Name, found == (check.Kind == "JSON exists"),
-                    $"Path {check.Path} was {(found ? "present" : "missing")}.");
-            if (!found) return new(check.Name, false, $"Path {check.Path} was missing.");
+                    $"Path {check.Path} was {(found ? "present" : "missing")}.",
+                    check.Kind == "JSON exists" ? "present" : "missing", found ? "present" : "missing", check.Path);
+            if (!found) return new(check.Name, false, $"Path {check.Path} was missing.", check.Expected, "missing", check.Path);
             if (check.Kind == "JSON type")
             {
                 var type = value.ValueKind switch
@@ -215,10 +220,12 @@ public sealed partial class FetchlyTestRunner : ITestRunner, IDisposable
                     JsonValueKind.True or JsonValueKind.False => "boolean",
                     _ => value.ValueKind.ToString().ToLowerInvariant()
                 };
-                return new(check.Name, type == check.Expected, $"Expected type {check.Expected}; received {type}.");
+                return new(check.Name, type == check.Expected, $"Expected type {check.Expected}; received {type}.",
+                    check.Expected, type, check.Path);
             }
             return new(check.Name, JsonNode.DeepEquals(JsonNode.Parse(value.GetRawText()), JsonNode.Parse(check.Expected)),
-                $"Expected {check.Expected}; received {value.GetRawText()} at {check.Path}.");
+                $"Expected {check.Expected}; received {value.GetRawText()} at {check.Path}.",
+                check.Expected, value.GetRawText(), check.Path);
         }
         catch (JsonException)
         {

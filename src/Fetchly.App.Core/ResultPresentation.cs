@@ -6,6 +6,7 @@ public static class ResultPresentation
 {
     public const int PreviewLimit = 64 * 1024;
     public const int ReportLimit = 512 * 1024;
+    public const int DetailLimit = 2000;
 
     public static string Redact(string text, IEnumerable<string> secrets)
     {
@@ -15,6 +16,40 @@ public static class ResultPresentation
         return text;
     }
 
+    /// <summary>Returns a copy that is safe to keep and display: secrets masked first, then long text bounded.</summary>
+    public static TestResult Prepare(TestResult result, IEnumerable<string> secrets)
+    {
+        var values = secrets.ToArray();
+        string? Clean(string? text)
+        {
+            if (text is null) return null;
+            text = Redact(text, values);
+            return text.Length <= DetailLimit ? text : text[..DetailLimit] + "...";
+        }
+        return result with
+        {
+            Name = Clean(result.Name)!,
+            Error = Clean(result.Error),
+            Body = PreviewBody(result.Body, values),
+            Checks = result.Checks.Select(check => check with
+            {
+                Name = Clean(check.Name)!,
+                Detail = Clean(check.Detail)!,
+                Expected = Clean(check.Expected),
+                Received = Clean(check.Received),
+                Path = Clean(check.Path)
+            }).ToArray()
+        };
+    }
+
+    private static string PreviewBody(string body, IEnumerable<string> secrets)
+    {
+        var text = Redact(body, secrets);
+        return text.Length <= PreviewLimit
+            ? text
+            : text[..PreviewLimit] + "\n[Response preview truncated at 65536 characters.]";
+    }
+
     public static void Append(StringBuilder report, TestResult result, IEnumerable<string> secrets)
     {
         var values = secrets.ToArray();
@@ -22,10 +57,7 @@ public static class ResultPresentation
         foreach (var check in result.Checks)
             report.AppendLine(Redact($"  {(check.Passed ? "OK" : "FAIL")} {check.Name}: {check.Detail}", values));
         if (result.Error is not null) report.AppendLine(Redact($"  Error: {result.Error}", values));
-        var displayBody = Redact(result.Body, values);
-        report.AppendLine(displayBody.Length <= PreviewLimit
-            ? displayBody
-            : displayBody[..PreviewLimit] + "\n[Response preview truncated at 65536 characters.]");
+        report.AppendLine(PreviewBody(result.Body, values));
         report.AppendLine(new string('-', 60));
         if (report.Length > ReportLimit)
         {

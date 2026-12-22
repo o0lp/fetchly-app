@@ -77,7 +77,8 @@ public sealed class ApiCheck : INotifyPropertyChanged
     public override string ToString() => $"{Name} ({Kind})";
 }
 
-public sealed record CheckResult(string Name, bool Passed, string Detail);
+public sealed record CheckResult(string Name, bool Passed, string Detail,
+    string? Expected = null, string? Received = null, string? Path = null);
 public sealed record TestResult(string Name, int? StatusCode, double DurationMs,
     string Body, IReadOnlyList<CheckResult> Checks, string? Error = null)
 {

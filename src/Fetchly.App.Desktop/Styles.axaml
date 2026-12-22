@@ -1,0 +1,302 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Window">
+    <Setter Property="Background" Value="{DynamicResource AppBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppText}" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+
+  <!-- Text -->
+  <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource AppMuted}" /></Style>
+  <Style Selector="TextBlock.pass"><Setter Property="Foreground" Value="{DynamicResource AppPass}" /></Style>
+  <Style Selector="TextBlock.fail"><Setter Property="Foreground" Value="{DynamicResource AppFail}" /></Style>
+  <Style Selector="TextBlock.error"><Setter Property="Foreground" Value="{DynamicResource AppFail}" /></Style>
+  <Style Selector="TextBlock.strong"><Setter Property="FontWeight" Value="SemiBold" /></Style>
+  <Style Selector="TextBlock.big">
+    <Setter Property="FontSize" Value="22" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector=":is(TextBlock).mono">
+    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="TextBlock.verb">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource AppMuted}" />
+  </Style>
+  <Style Selector="TextBlock.verb.get"><Setter Property="Foreground" Value="{DynamicResource AppGet}" /></Style>
+  <Style Selector="TextBlock.verb.post"><Setter Property="Foreground" Value="{DynamicResource AppPost}" /></Style>
+  <Style Selector="TextBlock.verb.put"><Setter Property="Foreground" Value="{DynamicResource AppPut}" /></Style>
+  <Style Selector="TextBlock.verb.delete"><Setter Property="Foreground" Value="{DynamicResource AppDelete}" /></Style>
+
+  <!-- Surfaces -->
+  <Style Selector="Border.header">
+    <Setter Property="BorderBrush" Value="{DynamicResource AppLine}" />
+    <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <Setter Property="Padding" Value="14,9" />
+  </Style>
+  <Style Selector="Border.footer">
+    <Setter Property="BorderBrush" Value="{DynamicResource AppLine}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+    <Setter Property="Padding" Value="16,7" />
+  </Style>
+  <Style Selector=":is(Border).results">
+    <Setter Property="Background" Value="{DynamicResource AppPanel}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AppLine}" />
+  </Style>
+  <Style Selector="Border.sidebar">
+    <Setter Property="BorderBrush" Value="{DynamicResource AppLine}" />
+    <Setter Property="BorderThickness" Value="0,0,1,0" />
+  </Style>
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource AppPanel}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AppLine}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+  </Style>
+  <Style Selector="Border.urlbar">
+    <Setter Property="Background" Value="{DynamicResource AppPanel}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AppInputLine}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+  <Style Selector="Border.urlbar:focus-within"><Setter Property="BorderBrush" Value="{DynamicResource AppAccent}" /></Style>
+  <Style Selector="Border.failure"><Setter Property="Background" Value="{DynamicResource AppFailBackground}" /></Style>
+  <Style Selector="Border.rule">
+    <Setter Property="Background" Value="{DynamicResource AppLine}" />
+    <Setter Property="Height" Value="1" />
+  </Style>
+  <Style Selector="Border.badge">
+    <Setter Property="Background" Value="{DynamicResource AppRaised}" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="7,1" />
+  </Style>
+  <Style Selector="Border.logo">
+    <Setter Property="Background" Value="{DynamicResource AppAccent}" />
+    <Setter Property="Width" Value="9" />
+    <Setter Property="Height" Value="15" />
+    <Setter Property="RenderTransform" Value="skewX(-14deg)" />
+  </Style>
+  <Style Selector="GridSplitter"><Setter Property="Background" Value="Transparent" /></Style>
+  <Style Selector="GridSplitter:pointerover"><Setter Property="Background" Value="{DynamicResource AppAccent}" /></Style>
+
+  <!-- Result marker: a circle for pass, a square for fail, a ring when not run -->
+  <Style Selector="Border.dot">
+    <Setter Property="Width" Value="8" />
+    <Setter Property="Height" Value="8" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AppMuted}" />
+  </Style>
+  <Style Selector="Border.dot.running">
+    <Setter Property="BorderBrush" Value="{DynamicResource AppAccent}" />
+    <Setter Property="Background" Value="{DynamicResource AppAccent}" />
+  </Style>
+  <Style Selector="Border.dot.passed">
+    <Setter Property="BorderBrush" Value="{DynamicResource AppPass}" />
+    <Setter Property="Background" Value="{DynamicResource AppPass}" />
+  </Style>
+  <Style Selector="Border.dot.failed">
+    <Setter Property="BorderBrush" Value="{DynamicResource AppFail}" />
+    <Setter Property="Background" Value="{DynamicResource AppFail}" />
+    <Setter Property="CornerRadius" Value="1" />
+  </Style>
+
+  <!-- Buttons -->
+  <Style Selector="Button">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="11,0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource AppMuted}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AppRaised}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppText}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AppLine}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppText}" />
+  </Style>
+  <Style Selector="Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource AppMuted}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Button:disabled"><Setter Property="Opacity" Value="0.55" /></Style>
+  <Style Selector="Button.outline">
+    <Setter Property="Foreground" Value="{DynamicResource AppText}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AppInputLine}" />
+  </Style>
+  <Style Selector="Button.outline:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource AppMuted}" />
+  </Style>
+  <Style Selector="Button.outline:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="BorderBrush" Value="{DynamicResource AppInputLine}" />
+  </Style>
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource AppAccent}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppOnAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Padding" Value="16,0" />
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AppAccentHover}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppOnAccent}" />
+  </Style>
+  <Style Selector="Button.primary:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AppAccent}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppOnAccent}" />
+  </Style>
+  <Style Selector="Button.primary:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AppAccent}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppOnAccent}" />
+  </Style>
+
+  <!-- Inputs -->
+  <Style Selector="TextBox">
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="SelectionForegroundBrush" Value="{DynamicResource AppOnAccent}" />
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="BorderThickness" Value="1" /></Style>
+  <Style Selector="TextBox.mono">
+    <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="TextBox.bare /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="TextBox.bare:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="TextBox.bare:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="TextBox.bare:disabled /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="TextBox.title">
+    <Setter Property="FontSize" Value="19" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Padding" Value="8,4" />
+  </Style>
+  <Style Selector="TextBox.title:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource AppInputLine}" />
+  </Style>
+  <Style Selector="TextBox.title:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource AppAccent}" />
+  </Style>
+  <Style Selector="ComboBox">
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+
+  <Style Selector="Border.urlbar ComboBox /template/ Border#Background">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.urlbar ComboBox:pointerover /template/ Border#Background">
+    <Setter Property="Background" Value="{DynamicResource AppRaised}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.urlbar ComboBox:disabled /template/ Border#Background">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+  </Style>
+  <Style Selector="FlyoutPresenter"><Setter Property="FontSize" Value="13" /></Style>
+
+  <Style Selector="ComboBox:focus-visible /template/ Border#HighlightBackground">
+    <Setter Property="Background" Value="{DynamicResource AppRaised}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AppAccent}" />
+  </Style>
+  <Style Selector="ComboBox:focus-visible /template/ ContentControl#ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource AppText}" />
+  </Style>
+
+  <!-- Lists -->
+  <Style Selector="ListBox">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="ListBoxItem">
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource AppText}" />
+  </Style>
+  <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AppPanel}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppText}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AppRaised}" />
+    <Setter Property="Foreground" Value="{DynamicResource AppText}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AppRaised}" />
+  </Style>
+  <Style Selector="ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AppRaised}" />
+  </Style>
+
+  <!-- Tabs -->
+  <Style Selector="TabItem">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0,0,22,0" />
+    <Setter Property="Foreground" Value="{DynamicResource AppMuted}" />
+  </Style>
+  <Style Selector="TabItem /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource AppMuted}" />
+  </Style>
+  <Style Selector="TabItem:pointerover /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource AppText}" />
+  </Style>
+  <Style Selector="TabItem:selected /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource AppText}" />
+  </Style>
+  <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
+    <Setter Property="Background" Value="{DynamicResource AppAccent}" />
+    <Setter Property="Margin" Value="0" />
+  </Style>
+  <Style Selector="TabControl"><Setter Property="Padding" Value="0" /></Style>
+
+  <Style Selector="TabControl.segments TabItem">
+    <Setter Property="Margin" Value="2" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TabControl.segments TabItem /template/ Border#PART_LayoutRoot">
+    <Setter Property="CornerRadius" Value="6" />
+  </Style>
+  <Style Selector="TabControl.segments TabItem:selected /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="{DynamicResource AppRaised}" />
+  </Style>
+  <Style Selector="TabControl.segments TabItem:selected /template/ Border#PART_SelectedPipe">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+</Styles>
