@@ -10,6 +10,6 @@
     <ProjectReference Include="..\Fetchly.App.Core\Fetchly.App.Core.csproj" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
   </ItemGroup>
 </Project>
