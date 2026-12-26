@@ -1,19 +1,18 @@
 using System.Net;
 using Fetchly.App.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Softly.Automation.MSTest;
 using Softly.Extensions;
-using Softly.Logging;
 using Softly;
 
 namespace Fetchly.App.Tests;
 
 [TestClass]
-public sealed class ExecutionTests
+public sealed class ExecutionTests : SoftlyTest
 {
     [TestMethod]
     public async Task SendsThroughFetchlyAndEvaluatesAllAssertions()
     {
-        using var scope = TestLogs.BeginScope();
         string? actualUrl = null;
         string? actualAuthorization = null;
         string? actualBody = null;
@@ -57,13 +56,11 @@ public sealed class ExecutionTests
         result.StatusCode!.Value.IsEqualTo(201);
         result.Checks.Count.IsEqualTo(4);
         result.Passed.IsEqualTo(true);
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task ReportsFailedAndMissingJsonAssertionsWithoutCrashing()
     {
-        using var scope = TestLogs.BeginScope();
         using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)
         {
             Content = new StringContent("""{"id":null}""")
@@ -86,13 +83,11 @@ public sealed class ExecutionTests
             JsonValue = "null"
         }, new Dictionary<string, string>());
         nullResult.Passed.IsEqualTo(true);
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task ValidatesBeforeSendingAndPropagatesCancellation()
     {
-        using var scope = TestLogs.BeginScope();
         var calls = 0;
         using var client = new HttpClient(new StubHandler(_ =>
         {
@@ -109,25 +104,21 @@ public sealed class ExecutionTests
         await Assertions.ThrowsAsync<OperationCanceledException>(() =>
             runner.RunAsync(new ApiTest { Url = "https://example.com" }, new Dictionary<string, string>(), cancelled.Token), "Propagate cancellation");
         calls.IsEqualTo(0);
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task ReportsTransportFailureAsFailure()
     {
-        using var scope = TestLogs.BeginScope();
         using var client = new HttpClient(new StubHandler(_ => throw new HttpRequestException("Connection unavailable")));
         using var runner = new FetchlyTestRunner(client);
         var result = await runner.RunAsync(new ApiTest { Url = "https://example.com" }, new Dictionary<string, string>());
         result.Passed.IsEqualTo(false);
         result.Error!.IsEqualTo("Connection unavailable");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task RejectsInvalidJsonAndOutOfRangeArrayPaths()
     {
-        using var scope = TestLogs.BeginScope();
         foreach (var response in new[] { "not json", """{"items":[]}""" })
         {
             using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
@@ -145,6 +136,5 @@ public sealed class ExecutionTests
             result.Checks.Last().Name.IsEqualTo("JSON value");
             result.Checks.Last().Passed.IsEqualTo(false);
         }
-        scope.Log.ThrowIfFailed();
     }
 }

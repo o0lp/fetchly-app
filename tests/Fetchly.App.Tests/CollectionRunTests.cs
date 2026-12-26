@@ -4,14 +4,14 @@ using System.Xml.Linq;
 using Fetchly.App.Cli;
 using Fetchly.App.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Softly.Automation.MSTest;
 using Softly;
 using Softly.Extensions;
-using Softly.Logging;
 
 namespace Fetchly.App.Tests;
 
 [TestClass]
-public sealed class CollectionRunTests
+public sealed class CollectionRunTests : SoftlyTest
 {
     private static HttpResponseMessage Json(string body)
     {
@@ -29,7 +29,6 @@ public sealed class CollectionRunTests
     [TestMethod]
     public async Task CapturedValuesReachLaterTestsAndDisappearWhenNoLongerReturned()
     {
-        using var scope = TestLogs.BeginScope();
         var urls = new List<string>();
         var body = """{"id":42}""";
         using var client = new HttpClient(new StubHandler(request => { urls.Add(request.RequestUri!.ToString()); return Json(body); }));
@@ -53,7 +52,6 @@ public sealed class CollectionRunTests
         var orphan = await CollectionRun.RunAsync(runner, read, values);
         (orphan.Error ?? "").ContainsText("petId");
         urls.Count.IsEqualTo(3);
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
@@ -72,7 +70,6 @@ public sealed class CollectionRunTests
     [DataRow("Header exists", "X-Missing", "", false)]
     public async Task EvaluatesValueAndHeaderChecks(string kind, string path, string expected, bool passes)
     {
-        using var scope = TestLogs.BeginScope();
         using var client = new HttpClient(new StubHandler(_ => Json("""{"name":"Milo","count":3,"tags":["a","b"],"odd key":1}""")));
         using var runner = new FetchlyTestRunner(client);
         var result = await runner.RunAsync(new ApiTest
@@ -81,13 +78,11 @@ public sealed class CollectionRunTests
             Checks = [new() { Name = "Check", Kind = kind, Path = path, Expected = expected }]
         }, new Dictionary<string, string>());
         result.Checks.Last().Passed.IsEqualTo(passes);
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public void CurlCommandsSurviveQuotingAndDoNotExposePrivateValues()
     {
-        using var scope = TestLogs.BeginScope();
         var test = CurlCommand.Parse("curl -sSL -XPUT 'https://example.com/a?b=1&c=2' \\\n -H \"X-Note: say \\\"hi\\\"\" --data-raw $'it\\'s \\u0041'", out var notes);
         $"{test.Method} {test.Url}".IsEqualTo("PUT https://example.com/a?b=1&c=2");
         test.Headers.ContainsText("X-Note: say \"hi\"");
@@ -104,13 +99,11 @@ public sealed class CollectionRunTests
         Rejects(() => CurlCommand.Parse("curl https://example.com | sh", out _)).IsEqualTo(true);
         Rejects(() => CurlCommand.Parse("curl -F a=b https://example.com", out _)).IsEqualTo(true);
         Rejects(() => CurlCommand.Parse("curl 'https://example.com", out _)).IsEqualTo(true);
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public void SchemaBodiesHandleReferencesCompositionAndRecursion()
     {
-        using var scope = TestLogs.BeginScope();
         var project = OpenApiImporter.Parse("""
             {"openapi":"3.1.0","paths":{"/a":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Node"}}}}},
             "put":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"other.json#/X"}}}}}}},
@@ -122,13 +115,11 @@ public sealed class CollectionRunTests
         body.StartsWith("""{"kind":"x","name":"string","children":[{"kind":"x",""").IsEqualTo(true);
         body.Contains("\"id\"").IsEqualTo(false);
         project.Operations.Single(item => item.Method == "PUT").Body.IsEqualTo("");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task CommandLineUsesTheEnvironmentAndReportsFailures()
     {
-        using var scope = TestLogs.BeginScope();
         var folder = Directory.CreateTempSubdirectory("fetchly-cli-").FullName;
         try
         {
@@ -154,6 +145,5 @@ public sealed class CollectionRunTests
             urls.Count.IsEqualTo(2);
         }
         finally { Directory.Delete(folder, true); }
-        scope.Log.ThrowIfFailed();
     }
 }

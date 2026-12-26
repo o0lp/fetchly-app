@@ -3,19 +3,18 @@ using System.Net.Sockets;
 using System.Text;
 using Fetchly.App.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Softly.Automation.MSTest;
 using Softly;
 using Softly.Extensions;
-using Softly.Logging;
 
 namespace Fetchly.App.Tests;
 
 [TestClass]
-public sealed class LoopbackTests
+public sealed class LoopbackTests : SoftlyTest
 {
     [TestMethod]
     public async Task DefaultRunnerUsesRealFetchlyTransportWithoutFollowingRedirects()
     {
-        using var scope = TestLogs.BeginScope();
         await using var server = new LoopbackServer((url) =>
             $"HTTP/1.1 302 Found\r\nLocation: {url}other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         using var runner = new FetchlyTestRunner();
@@ -27,13 +26,11 @@ public sealed class LoopbackTests
         result.Passed.IsEqualTo(true);
         result.StatusCode!.Value.IsEqualTo(302);
         (await server.Request).ContainsText("GET /redirect HTTP/1.1");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task NamedChecksUseTheRealTransport()
     {
-        using var scope = TestLogs.BeginScope();
         await using var server = new LoopbackServer(_ =>
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 12\r\nConnection: close\r\n\r\n{\"ok\":false}");
         using var runner = new FetchlyTestRunner();
@@ -44,13 +41,11 @@ public sealed class LoopbackTests
         }, new Dictionary<string, string>());
         result.Passed.IsEqualTo(true);
         result.Checks.Last().Name.IsEqualTo("ok is false");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task DefaultRunnerRejectsOversizedResponseBeforeReadingItsBody()
     {
-        using var scope = TestLogs.BeginScope();
         await using var server = new LoopbackServer(_ =>
             $"HTTP/1.1 200 OK\r\nContent-Length: {6 * 1024 * 1024}\r\nConnection: close\r\n\r\n");
         using var runner = new FetchlyTestRunner();
@@ -58,13 +53,11 @@ public sealed class LoopbackTests
         result.Passed.IsEqualTo(false);
         (result.Error is not null).IsEqualTo(true);
         result.Body.IsEqualTo("");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task CancelsAnInFlightSocketRequest()
     {
-        using var scope = TestLogs.BeginScope();
         await using var server = new LoopbackServer(_ => null);
         using var runner = new FetchlyTestRunner();
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -72,7 +65,6 @@ public sealed class LoopbackTests
         await server.Request.WaitAsync(TimeSpan.FromSeconds(5));
         cancellation.Cancel();
         await Assertions.ThrowsAsync<OperationCanceledException>(() => execution, "Cancel actual socket request");
-        scope.Log.ThrowIfFailed();
     }
 }
 

@@ -2,19 +2,18 @@ using System.Net;
 using System.Text;
 using Fetchly.App.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Softly.Automation.MSTest;
 using Softly.Extensions;
-using Softly.Logging;
 using Softly;
 
 namespace Fetchly.App.Tests;
 
 [TestClass]
-public sealed class NamedChecksTests
+public sealed class NamedChecksTests : SoftlyTest
 {
     [TestMethod]
     public async Task EvaluatesIndependentChecksIncludingMissingNullAndStructuredValues()
     {
-        using var scope = TestLogs.BeginScope();
         using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("""{"nil":null,"flag":false,"zero":0,"empty":"","obj":{"a":[1,2],"b":true}}""")
@@ -47,13 +46,11 @@ public sealed class NamedChecksTests
         $"{wrongType.Path} {wrongType.Expected} {wrongType.Received}".IsEqualTo("$.zero string number");
         result.Checks.Single(x => x.Name == "Wrong type").Detail.Contains("number").IsEqualTo(true);
         result.Passed.IsEqualTo(false);
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task MalformedResponsesFailEvenMissingChecksAndBadConfigurationNeverSends()
     {
-        using var scope = TestLogs.BeginScope();
         var calls = 0;
         using var client = new HttpClient(new StubHandler(_ =>
         {
@@ -81,13 +78,11 @@ public sealed class NamedChecksTests
         test.Checks = [new ApiCheck { Kind = "JSON equals", Path = "$", Expected = "{" }];
         await Assertions.ThrowsAsync<InvalidDataException>(() => runner.RunAsync(test, new Dictionary<string, string>()), "Reject invalid JSON literal");
         calls.IsEqualTo(1);
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task VersionOneMigratesWithoutLosingAlwaysOnChecksAndCurrentVersionRoundTrips()
     {
-        using var scope = TestLogs.BeginScope();
         var path = Path.Combine(Path.GetTempPath(), $"fetchly-checks-{Guid.NewGuid():N}.json");
         try
         {
@@ -116,7 +111,6 @@ public sealed class NamedChecksTests
             await Assertions.ThrowsAsync<InvalidDataException>(() => ProjectStore.LoadAsync(path), "Reject named checks in version 1");
             await File.WriteAllTextAsync(path, """{"FormatVersion":99}""");
             await Assertions.ThrowsAsync<InvalidDataException>(() => ProjectStore.LoadAsync(path), "Reject future versions");
-            scope.Log.ThrowIfFailed();
         }
         finally { File.Delete(path); }
     }
@@ -124,7 +118,6 @@ public sealed class NamedChecksTests
     [TestMethod]
     public void PreflightValidatesRequestsWithoutSending()
     {
-        using var scope = TestLogs.BeginScope();
         FetchlyTestRunner.ValidateRequest(new ApiTest
         {
             Url = "{{baseUrl}}/pets",
@@ -136,13 +129,11 @@ public sealed class NamedChecksTests
             new Dictionary<string, string>()), "Reject malformed headers during preflight");
         Assertions.Throws<InvalidDataException>(() => FetchlyTestRunner.ValidateRequest(
             new ApiTest { Url = "{{missing}}" }, new Dictionary<string, string>()), "Reject missing variables during preflight");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task RedactsNamedExpectedAndActualDiagnosticsBeforeTruncation()
     {
-        using var scope = TestLogs.BeginScope();
         using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("""{"value":"private-token"}""")
@@ -155,6 +146,5 @@ public sealed class NamedChecksTests
         ResultPresentation.Append(report, result, ["private-token"]);
         report.ToString().Contains("private-token").IsEqualTo(false);
         report.ToString().Contains("[redacted]").IsEqualTo(true);
-        scope.Log.ThrowIfFailed();
     }
 }

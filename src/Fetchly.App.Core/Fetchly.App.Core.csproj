@@ -18,8 +18,8 @@
     <None Include="..\..\LICENSES\*.md" Pack="true" PackagePath="LICENSES\" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Fetchly" Version="1.0.0" />
-    <PackageReference Include="Softly" Version="0.4.0" />
-    <PackageReference Include="YamlDotNet" Version="16.3.0" />
+    <PackageReference Include="Fetchly" Version="1.1.0" />
+    <PackageReference Include="Softly" Version="1.1.1" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>
