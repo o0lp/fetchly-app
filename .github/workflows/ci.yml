@@ -38,8 +38,8 @@ jobs:
         run: dotnet run --project src/Fetchly.App.Desktop -c Release --no-build --no-restore -- --smoke-test
 
   package:
+    # Runs on its own. A required job that is skipped counts as passed on GitHub.
     name: Pack & validate
-    needs: build
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
