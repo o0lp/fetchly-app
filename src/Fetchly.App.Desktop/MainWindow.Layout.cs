@@ -627,7 +627,7 @@ public sealed partial class MainWindow
     {
         var input = new TextBox
         {
-            Watermark = watermark,
+            PlaceholderText = watermark,
             AcceptsReturn = multiline,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             MinWidth = 80
