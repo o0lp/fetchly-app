@@ -61,7 +61,7 @@ jobs:
           dotnet artifacts/desktop/Fetchly.App.Desktop.dll --smoke-test
           if ($LASTEXITCODE -ne 0) { throw 'Published desktop startup/shutdown failed.' }
           Compress-Archive -Path artifacts/desktop/* -DestinationPath artifacts/Fetchly.App-win-x64.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Fetchly.App-win-x64
           path: artifacts/Fetchly.App-win-x64.zip
@@ -96,7 +96,7 @@ jobs:
           junit: artifacts/results.xml
       - name: Check the report
         run: grep -q 'tests="2" failures="0"' artifacts/results.xml
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Fetchly.Cli
           path: artifacts/cli/*.nupkg
