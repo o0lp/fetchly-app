@@ -1,19 +1,18 @@
 using System.Text;
 using Fetchly.App.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Softly.Automation.MSTest;
 using Softly.Extensions;
-using Softly.Logging;
 using TestResult = Fetchly.App.Core.TestResult;
 
 namespace Fetchly.App.Tests;
 
 [TestClass]
-public sealed class PresentationTests
+public sealed class PresentationTests : SoftlyTest
 {
     [TestMethod]
     public void MasksSecretsBeforePreviewTruncationAndHandlesOverlappingValues()
     {
-        using var scope = TestLogs.BeginScope();
         var report = new StringBuilder();
         var body = new string('x', ResultPresentation.PreviewLimit - 3) + "private-token" + new string('x', 100);
         var result = new TestResult("Echo private-token", 200, 1, body,
@@ -23,13 +22,11 @@ public sealed class PresentationTests
         report.ToString().Contains("-token", StringComparison.Ordinal).IsEqualTo(false);
         report.ToString().Contains("truncated", StringComparison.Ordinal).IsEqualTo(true);
         ResultPresentation.Redact("abcdef abc", ["abc", "abcdef"]).IsEqualTo("[redacted] [redacted]");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public void BoundsAccumulatedOutputWithoutChangingResultChecks()
     {
-        using var scope = TestLogs.BeginScope();
         var report = new StringBuilder();
         var result = new TestResult("Large body", 200, 1, new string('x', 100000),
             [new CheckResult("Status", true, "200")]);
@@ -39,13 +36,11 @@ public sealed class PresentationTests
         report.ToString().StartsWith("[Earlier output truncated", StringComparison.Ordinal).IsEqualTo(true);
         result.Body.Length.IsEqualTo(100000);
         result.Passed.IsEqualTo(true);
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public void PreparedResultsMaskSecretsInEveryDisplayedFieldBeforeTruncation()
     {
-        using var scope = TestLogs.BeginScope();
         var body = new string('x', ResultPresentation.PreviewLimit - 3) + "hunter2";
         var detail = new string('y', ResultPresentation.DetailLimit - 3) + "hunter2";
         var prepared = ResultPresentation.Prepare(new TestResult("n hunter2", 200, 1, body,
@@ -56,13 +51,11 @@ public sealed class PresentationTests
         shown.Contains("hun", StringComparison.Ordinal).IsEqualTo(false);
         check.Received!.IsEqualTo("r [redacted]");
         prepared.Passed.IsEqualTo(false);
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public void FormatsJsonWithAssertionPathsAndPreservesRawValues()
     {
-        using var scope = TestLogs.BeginScope();
         const string compact = """{"big":12345678901234567890.10,"items":[{"id":1},[]],"text":"a\u00e9"}""";
         var lines = JsonPreview.Format(compact)!;
         string.Join(' ', lines.Select(line => line.Path).Where(path => path.Length > 0))
@@ -70,13 +63,11 @@ public sealed class PresentationTests
         var indented = JsonPreview.Indent(compact);
         indented.Replace("\n", "").Replace(" ", "").IsEqualTo(compact);
         JsonPreview.Indent("id={{petId}}").IsEqualTo("id={{petId}}");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public void ThemePreferenceRoundTripsAndToleratesMissingOrCorruptFiles()
     {
-        using var scope = TestLogs.BeginScope();
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var path = Path.Combine(directory, "nested", "settings.json");
         try
@@ -89,6 +80,5 @@ public sealed class PresentationTests
             Path.IsPathRooted(UiSettings.DefaultPath).IsEqualTo(true);
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
-        scope.Log.ThrowIfFailed();
     }
 }

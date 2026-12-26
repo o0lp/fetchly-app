@@ -2,14 +2,14 @@ using System.Net;
 using System.Text;
 using Fetchly.App.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Softly.Automation.MSTest;
 using Softly;
 using Softly.Extensions;
-using Softly.Logging;
 
 namespace Fetchly.App.Tests;
 
 [TestClass]
-public sealed class FetchlyScenarioTests
+public sealed class FetchlyScenarioTests : SoftlyTest
 {
     private sealed class ScenarioHandler : HttpMessageHandler
     {
@@ -29,7 +29,6 @@ public sealed class FetchlyScenarioTests
     [TestMethod]
     public async Task LoadsFetchlyDefinitionsAtRuntimeAndSharesCapturesWithTheCaller()
     {
-        using var scope = TestLogs.BeginScope();
         var folder = Directory.CreateTempSubdirectory("fetchly-scenario-");
         try
         {
@@ -58,7 +57,6 @@ public sealed class FetchlyScenarioTests
             handler.Requests[0].IsEqualTo("https://qa.example.com/checkouts?tenant=test-run");
             handler.Requests[1].IsEqualTo("https://qa.example.com/checkouts/co-42?tenant=test-run");
             scenario.Variables["checkoutId"].IsEqualTo("co-42");
-            scope.Log.ThrowIfFailed();
         }
         finally
         {
@@ -69,7 +67,6 @@ public sealed class FetchlyScenarioTests
     [TestMethod]
     public async Task MissingCapturedValueFailsBeforeSendingTheNextRequest()
     {
-        using var scope = TestLogs.BeginScope();
         var folder = Directory.CreateTempSubdirectory("fetchly-scenario-");
         try
         {
@@ -87,7 +84,6 @@ public sealed class FetchlyScenarioTests
             catch (InvalidDataException ex) { failed = ex.Message.Contains("checkoutId", StringComparison.Ordinal); }
             failed.IsEqualTo(true);
             handler.Requests.Count.IsEqualTo(0);
-            scope.Log.ThrowIfFailed();
         }
         finally
         {

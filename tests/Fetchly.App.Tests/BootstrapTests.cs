@@ -1,18 +1,17 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Softly.Automation.MSTest;
 using Softly.Extensions;
-using Softly.Logging;
 
 namespace Fetchly.App.Tests;
 
 [TestClass]
-public sealed class BootstrapTests
+public sealed class BootstrapTests : SoftlyTest
 {
     [TestMethod]
     public async Task MatchingCachedPackageCanReplaceTheFeed()
     {
-        using var scope = TestLogs.BeginScope();
         using var fixture = new BootstrapFixture();
         var prepared = fixture.CreatePackage("prepared.nupkg", "matching content");
         fixture.Cache(prepared);
@@ -22,13 +21,11 @@ public sealed class BootstrapTests
         result.Output.ContainsText("is ready");
         File.ReadAllBytes(fixture.FeedPackage).SequenceEqual(File.ReadAllBytes(prepared)).IsTrue("Prepared package copied to feed");
         File.ReadAllBytes(fixture.CachedPackage).SequenceEqual(File.ReadAllBytes(prepared)).IsTrue("Matching cache retained");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task MismatchedCacheRejectsPreparationWithoutChangingFeedOrCache()
     {
-        using var scope = TestLogs.BeginScope();
         using var fixture = new BootstrapFixture();
         var cached = fixture.CreatePackage("cached.nupkg", "installed build");
         var prepared = fixture.CreatePackage("prepared.nupkg", "different build with the same version");
@@ -44,13 +41,11 @@ public sealed class BootstrapTests
         result.Output.Contains("is ready", StringComparison.Ordinal).IsEqualTo(false);
         File.ReadAllBytes(fixture.FeedPackage).SequenceEqual(originalFeed).IsTrue("Feed preserved after mismatch");
         File.ReadAllBytes(fixture.CachedPackage).SequenceEqual(originalCache).IsTrue("Cache preserved after mismatch");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task FreshIsolatedCacheOverrideMakesRecoveryActionable()
     {
-        using var scope = TestLogs.BeginScope();
         using var fixture = new BootstrapFixture();
         var cached = fixture.CreatePackage("cached.nupkg", "old repo-local build");
         var prepared = fixture.CreatePackage("prepared.nupkg", "new selected build");
@@ -60,13 +55,11 @@ public sealed class BootstrapTests
         result.ExitCode.IsEqualTo(0);
         File.ReadAllBytes(fixture.FeedPackage).SequenceEqual(File.ReadAllBytes(prepared)).IsTrue("Selected build prepared");
         File.ReadAllBytes(fixture.CachedPackage).SequenceEqual(File.ReadAllBytes(cached)).IsTrue("Inactive cache not evicted");
-        scope.Log.ThrowIfFailed();
     }
 
     [TestMethod]
     public async Task IncompleteCacheFailsWithoutUpdatingTheFeed()
     {
-        using var scope = TestLogs.BeginScope();
         using var fixture = new BootstrapFixture();
         var prepared = fixture.CreatePackage("prepared.nupkg", "selected build");
         Directory.CreateDirectory(Path.GetDirectoryName(fixture.CachedPackage)!);
@@ -78,7 +71,6 @@ public sealed class BootstrapTests
         result.Output.Contains("is ready", StringComparison.Ordinal).IsEqualTo(false);
         File.ReadAllBytes(fixture.FeedPackage).SequenceEqual(original).IsTrue("Feed preserved for incomplete cache");
         File.Exists(fixture.CachedPackage).IsEqualTo(false, "Missing cache file was not manufactured");
-        scope.Log.ThrowIfFailed();
     }
 }
 

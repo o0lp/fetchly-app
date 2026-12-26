@@ -6,7 +6,7 @@ A lightweight, cross-platform Avalonia desktop studio for API QA. Import an Open
 
 Install the .NET 10 SDK (or a newer SDK capable of targeting .NET 10). PowerShell 7 (`pwsh`) is also needed to run the legacy bootstrap regression tests, but not to build or run the desktop app. Desktop targets Windows, macOS and Linux through Avalonia; Linux needs its normal X11/native desktop libraries. Windows startup is verified during development; other platforms need their own desktop smoke checks.
 
-Restore uses the published [Fetchly 1.0.0](https://www.nuget.org/packages/Fetchly/1.0.0) package from nuget.org. `NuGet.Config` maps packages to nuget.org and keeps the package cache in the ignored `.dependencies/nuget` directory by default. An absolute `NUGET_PACKAGES` value overrides the cache location. No local Fetchly package preparation is needed.
+Restore uses the published [Fetchly 1.1.0](https://www.nuget.org/packages/Fetchly/1.1.0) package from nuget.org. `NuGet.Config` maps packages to nuget.org and keeps the package cache in the ignored `.dependencies/nuget` directory by default. An absolute `NUGET_PACKAGES` value overrides the cache location. No local Fetchly package preparation is needed.
 
 ```powershell
 dotnet restore .\Fetchly.App.sln
@@ -72,7 +72,7 @@ The container runs as a non-root user. To write a JUnit report into a mounted fo
 ### GitHub Actions
 
 ```yaml
-- uses: actions/checkout@v4
+- uses: actions/checkout@v7
 - uses: o0lp/fetchly-app@main # pin a release tag or commit in real use
   with:
     project: tests/pets.fetchly.json
@@ -124,7 +124,7 @@ Private override entry is masked by default and can be revealed for editing; mas
 - `src/Fetchly.App.Core`: portable project model, bounded OpenAPI/Scalar importer, atomic save/load and Fetchly/Softly execution adapter.
 - `src/Fetchly.App.Desktop`: Avalonia desktop UI, native local file dialogs, editing, cancellation, project lifecycle and result display.
 - `src/Fetchly.App.Cli`: command-line collection runner with JUnit output. CI packs it, builds its image and runs both, plus the GitHub Action, against a local server.
-- `tests/Fetchly.App.Tests`: MSTest runner with Softly assertions and explicit per-test `ThrowIfFailed()` finalization. HTTP handlers are deterministic in-memory fixtures; tests do not depend on public APIs.
+- `tests/Fetchly.App.Tests`: MSTest tests built on [`Softly.Automation.MSTest`](https://www.nuget.org/packages/Softly.Automation.MSTest). Each class inherits `SoftlyTest`, which gives every test its own Softly log and fails the test at the end when an assertion failed. HTTP handlers are deterministic in-memory fixtures; tests do not depend on public APIs.
 - `scripts/Prepare-Fetchly.ps1`: legacy 0.1.0 source/package preparation with cache identity safeguards, retained with its regression tests. It is not used to restore the current app.
 
 `dotnet run --project .\src\Fetchly.App.Desktop -- --smoke-test` opens the actual desktop window, reports successful initialization and closes it. It requires a graphical desktop session. It is not a substitute for interactive UX checks.
@@ -133,7 +133,7 @@ The CI definition builds and tests on Windows, Ubuntu and macOS and smoke-starts
 
 ### Dependency provenance
 
-The app pins package ID `Fetchly` to version `1.0.0` from nuget.org. The legacy 0.1.0 bootstrap is retained only for its historical cache-conflict safeguards; its local feed is not a source for the current app.
+The app pins package ID `Fetchly` to version `1.1.0` from nuget.org. The legacy 0.1.0 bootstrap is retained only for its historical cache-conflict safeguards; its local feed is not a source for the current app.
 
 ## Licence
 
