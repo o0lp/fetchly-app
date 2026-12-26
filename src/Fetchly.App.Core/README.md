@@ -56,6 +56,8 @@ In Fetchly, configure a capture such as `orderId = $.id` on the “Create a chec
 
 Select an environment by name. `FETCHLY_VAR_name` process variables and explicit `variableOverrides` are applied over project variables; `baseUrl` must be configured in the Fetchly environment. Explicit overrides win over process variables. Results redact process and explicit override values; `GetVariable` returns the original value for use in the test.
 
+A test with a data table has one result per row, so run it with `RunRowsAsync`, which returns a list. The sign-in, retries and timeout of the project apply to both methods. A test that is switched off for collection runs still runs when you name it.
+
 `RunAsync` returns the normal `TestResult`; assert `Passed` before using setup data. Missing tests, duplicate names, invalid configuration and unavailable variables throw an exception, so the MSTest case fails rather than silently continuing. Dispose the scenario after use.
 
 The package uses the Fetchly App licence in `LICENSE.md`; dependencies keep their own licences, listed in `THIRD-PARTY-NOTICES.md`. If you provide a custom `ITestRunner`, that instance remains owned by your test code and is not disposed by `FetchlyScenario`.

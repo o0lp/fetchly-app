@@ -17,7 +17,7 @@ public sealed class FetchlyScenario : IDisposable
     {
         this.runner = runner;
         this.ownedRunner = ownedRunner;
-        tests = project.Tests.ToArray();
+        tests = project.Tests.Select(project.Resolve).ToArray();
         variables = project.GetVariables(null);
 
         var processVariables = RequestVariables.FromProcess();
@@ -86,14 +86,32 @@ public sealed class FetchlyScenario : IDisposable
     /// <summary>Runs one uniquely named project test and makes its captured values available to later calls.</summary>
     public async Task<TestResult> RunAsync(string testName, CancellationToken cancellationToken = default)
     {
+        var test = Find(testName);
+        if (!string.IsNullOrWhiteSpace(test.Data))
+            throw new InvalidDataException($"Test '{testName}' has a data table. Use {nameof(RunRowsAsync)} to get a result for each row.");
+        CollectionRun.Preflight([test], variables);
+        var result = await CollectionRun.RunAsync(runner, test, variables, cancellationToken);
+        return ResultPresentation.Prepare(result, secrets);
+    }
+
+    /// <summary>Runs a test once for each row of its data table, or once when it has none.</summary>
+    public async Task<IReadOnlyList<TestResult>> RunRowsAsync(string testName, CancellationToken cancellationToken = default)
+    {
+        var test = Find(testName);
+        CollectionRun.Preflight([test], variables);
+        var results = new List<TestResult>();
+        await foreach (var result in CollectionRun.RunRowsAsync(runner, test, variables, cancellationToken))
+            results.Add(ResultPresentation.Prepare(result, secrets));
+        return results;
+    }
+
+    private ApiTest Find(string testName)
+    {
         ThrowIfDisposed();
         var matches = tests.Where(test => test.Name.Equals(testName, StringComparison.Ordinal)).ToArray();
         if (matches.Length == 0) throw new KeyNotFoundException($"Test '{testName}' was not found in the Fetchly project.");
         if (matches.Length > 1) throw new InvalidDataException($"Test name '{testName}' is ambiguous; give tests unique names.");
-
-        CollectionRun.Preflight(matches, variables);
-        var result = await CollectionRun.RunAsync(runner, matches[0], variables, cancellationToken);
-        return ResultPresentation.Prepare(result, secrets);
+        return matches[0];
     }
 
     /// <summary>Gets a resolved or captured variable. Captured values are returned unredacted for test setup.</summary>

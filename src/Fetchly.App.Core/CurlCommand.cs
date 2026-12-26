@@ -6,7 +6,7 @@ namespace Fetchly.App.Core;
 /// <summary>Converts between cURL command lines (POSIX shell quoting) and tests.</summary>
 public static class CurlCommand
 {
-    private const string ShortOptionsWithValue = "XHdAebuomw";
+    private const string ShortOptionsWithValue = "XHdAebuomwF";
     private static readonly HashSet<string> Ignored = new(StringComparer.Ordinal)
     {
         "-s", "--silent", "-S", "--show-error", "-i", "--include", "-v", "--verbose", "-g", "--globoff", "--compressed",
@@ -26,6 +26,7 @@ public static class CurlCommand
         var warnings = new List<string>();
         var headers = new List<string>();
         var data = new List<string>();
+        var form = new List<string>();
         string? method = null, url = null;
         bool query = false, head = false, json = false;
 
@@ -57,6 +58,13 @@ public static class CurlCommand
                     if (text.StartsWith('@')) throw new InvalidDataException("cURL data read from a file is not supported. Paste the content instead.");
                     data.Add(text);
                     break;
+                case "--data-urlencode":
+                    var pair = Value();
+                    var equals = pair.IndexOf('=');
+                    if (pair.Contains('@') && (equals < 0 || pair.IndexOf('@') < equals))
+                        throw new InvalidDataException("cURL data read from a file is not supported. Paste the content instead.");
+                    data.Add((equals > 0 ? pair[..(equals + 1)] : "") + Uri.EscapeDataString(pair[(equals + 1)..]));
+                    break;
                 case "-b" or "--cookie":
                     var cookie = Value();
                     if (!cookie.Contains('=')) throw new InvalidDataException("cURL cookie files are not supported.");
@@ -64,6 +72,16 @@ public static class CurlCommand
                     break;
                 case "-u" or "--user":
                     headers.Add("Authorization: Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(Value())));
+                    break;
+                case "-F" or "--form" or "--form-string":
+                    var field = Value();
+                    var start = field.IndexOf('=') + 1;
+                    if (start < 2) throw new InvalidDataException("A cURL form field needs a name and a value.");
+                    if (option != "--form-string" && start < field.Length && field[start] == '<')
+                        throw new InvalidDataException("cURL form values read from a file are not supported. Paste the content instead.");
+                    if (option != "--form-string" && start < field.Length && field[start] == '@')
+                        warnings.Add("Copy uploaded files to the project folder.");
+                    form.Add(field.ReplaceLineEndings(" "));
                     break;
                 case "-L" or "--location": warnings.Add("Redirects are not followed."); break;
                 case "-k" or "--insecure": warnings.Add("TLS certificates are still verified."); break;
@@ -85,6 +103,8 @@ public static class CurlCommand
             url += (url.Contains('?') ? "&" : "?") + body;
             body = "";
         }
+        if (form.Count > 0 && data.Count > 0) throw new InvalidDataException("cURL cannot combine --form with --data.");
+        if (form.Count > 0) headers.RemoveAll(line => line.StartsWith("Content-Type:", StringComparison.OrdinalIgnoreCase));
         bool Has(string name) => headers.Any(line => line.StartsWith(name + ":", StringComparison.OrdinalIgnoreCase));
         if (body.Length > 0 && !Has("Content-Type"))
             headers.Add("Content-Type: " + (json ? "application/json" : "application/x-www-form-urlencoded"));
@@ -92,7 +112,7 @@ public static class CurlCommand
         if (Has("Authorization") || Has("Cookie"))
             warnings.Add("Move the credentials in Headers to a private override before saving.");
 
-        method ??= head ? "HEAD" : body.Length > 0 ? "POST" : "GET";
+        method ??= head ? "HEAD" : body.Length > 0 || form.Count > 0 ? "POST" : "GET";
         notes = warnings;
         return new ApiTest
         {
@@ -101,7 +121,8 @@ public static class CurlCommand
             Url = url,
             // Content-Length is calculated when the request is sent.
             Headers = string.Join('\n', headers.Where(line => !line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))),
-            Body = JsonPreview.Indent(body)
+            Body = form.Count > 0 ? string.Join('\n', form) : JsonPreview.Indent(body),
+            BodyKind = form.Count > 0 ? RequestBody.Multipart : RequestBody.Raw
         };
     }
 
@@ -110,14 +131,35 @@ public static class CurlCommand
     {
         string Expand(string text) => RequestVariables.ExpandKnown(text, variables);
         var url = Expand(test.Url);
+        var auth = test.Auth;
+        if (auth.Kind == ApiAuth.ApiKey && auth.KeyInQuery)
+            url += $"{(url.Contains('?') ? '&' : '?')}{Expand(auth.KeyName)}={Expand(auth.KeyValue)}";
         var first = test.Method == "HEAD" ? "curl --head" : $"curl --request {test.Method}";
         if (url.IndexOfAny(['{', '[']) >= 0) first += " --globoff";
         var parts = new List<string> { $"{first} {Quote(url)}" };
         var headers = Expand(test.Headers).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
-        if (test.Body.Length > 0 && !headers.Any(line => line.StartsWith("Content-Type:", StringComparison.OrdinalIgnoreCase)))
+        switch (auth.Kind)
+        {
+            case ApiAuth.Bearer: headers.Add($"Authorization: Bearer {Expand(auth.Token)}"); break;
+            case ApiAuth.ApiKey when !auth.KeyInQuery: headers.Add($"{Expand(auth.KeyName)}: {Expand(auth.KeyValue)}"); break;
+            // The app requests this token itself, so a command needs one from elsewhere.
+            case ApiAuth.ClientCredentials: headers.Add("Authorization: Bearer {{accessToken}}"); break;
+        }
+        if (test.Body.Length > 0 && test.BodyKind == RequestBody.Raw && !headers.Any(line => line.StartsWith("Content-Type:", StringComparison.OrdinalIgnoreCase)))
             headers.Add("Content-Type: application/json");
         parts.AddRange(headers.Select(line => "--header " + Quote(line)));
-        if (test.Body.Length > 0) parts.Add("--data-raw " + Quote(Expand(test.Body)));
+        if (auth.Kind == ApiAuth.Basic) parts.Add("--user " + Quote($"{Expand(auth.Username)}:{Expand(auth.Password)}"));
+        if (test.BodyKind == RequestBody.Raw)
+        {
+            if (test.Body.Length > 0) parts.Add("--data-raw " + Quote(Expand(test.Body)));
+        }
+        else
+            foreach (var field in RequestBody.ParseFields(Expand(test.Body), test.BodyKind == RequestBody.Multipart))
+                parts.Add(test.BodyKind == RequestBody.Form
+                    ? "--data-urlencode " + Quote($"{field.Name}={field.Value}")
+                    : field.File is null
+                        ? "--form-string " + Quote($"{field.Name}={field.Value}")
+                        : "--form " + Quote($"{field.Name}=@{field.File}{(field.ContentType is null ? "" : ";type=" + field.ContentType)}"));
         return string.Join(" \\\n  ", parts);
     }
 

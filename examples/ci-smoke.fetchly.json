@@ -1,5 +1,5 @@
 {
-  "FormatVersion": 3,
+  "FormatVersion": 4,
   "Name": "CI smoke",
   "BaseUrl": "http://127.0.0.1:8099",
   "Tests": [
@@ -13,6 +13,19 @@
       "Url": "{{baseUrl}}/ci-smoke.fetchly.json?name={{project}}",
       "Checks": [
         { "Name": "Same project", "Kind": "JSON contains", "Path": "$.Name", "Expected": "{{project}}" }
+      ]
+    },
+    {
+      "Name": "Run once for each row of data",
+      "Url": "{{baseUrl}}/ci-smoke.fetchly.json?row={{row}}",
+      "Tags": "data",
+      "Data": "row,position\n1,0\n2,1",
+      "Checks": [
+        {
+          "Name": "Matches a schema",
+          "Kind": "JSON schema",
+          "Expected": "{\"required\":[\"Tests\"],\"properties\":{\"Tests\":{\"type\":\"array\",\"minItems\":{{row}}}}}"
+        }
       ]
     }
   ]

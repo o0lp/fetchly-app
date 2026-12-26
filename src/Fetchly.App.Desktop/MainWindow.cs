@@ -35,6 +35,7 @@ public sealed partial class MainWindow : Window
     private ITestRunner? runner;
     private bool loading;
     private bool busy;
+    private DateTimeOffset lastRun = DateTimeOffset.Now;
     private bool closingConfirmed;
     private bool dirty
     {
@@ -95,6 +96,13 @@ public sealed partial class MainWindow : Window
         active.Headers = headers.Text ?? "";
         active.Body = body.Text ?? "";
         active.Captures = captures.Text ?? "";
+        active.BodyKind = bodyKind.SelectedItem as string ?? RequestBody.Raw;
+        active.Enabled = enabled.IsChecked == true;
+        active.Tags = tags.Text ?? "";
+        active.Data = data.Text ?? "";
+        if (int.TryParse(timeout.Text, out var seconds)) active.TimeoutSeconds = seconds;
+        if (int.TryParse(retries.Text, out var count)) active.Retries = count;
+        if (int.TryParse(retryDelay.Text, out var delay)) active.RetryDelayMs = delay;
         active.Contains = contains.Text ?? "";
         active.JsonPath = jsonPath.Text ?? "";
         active.JsonValue = jsonValue.Text ?? "";
@@ -111,6 +119,8 @@ public sealed partial class MainWindow : Window
                 throw new InvalidDataException("Expected status must be between 100 and 599.");
             if (!int.TryParse(maxDuration.Text, out var duration) || duration is < 1 or > 300000)
                 throw new InvalidDataException("Duration must be between 1 and 300000 ms.");
+            if (!HasValidOptions())
+                throw new InvalidDataException("Timeout must be 1 to 300 seconds, retries 0 to 20, and the retry delay 0 to 60000 ms.");
             active.ExpectedStatus = code;
             active.MaxDurationMs = duration;
         }
@@ -121,7 +131,12 @@ public sealed partial class MainWindow : Window
         project.Tests = rows.Select(row => row.Test).ToList();
     }
 
-    private bool HasValidNumbers() =>
+    private bool HasValidOptions() =>
+        int.TryParse(timeout.Text, out var seconds) && seconds is >= 1 and <= 300 &&
+        int.TryParse(retries.Text, out var count) && count is >= 0 and <= 20 &&
+        int.TryParse(retryDelay.Text, out var delay) && delay is >= 0 and <= 60000;
+
+    private bool HasValidNumbers() => HasValidOptions() &&
         int.TryParse(status.Text, out var code) && code is >= 100 and <= 599 &&
         int.TryParse(maxDuration.Text, out var duration) && duration is >= 1 and <= 300000;
 
@@ -133,7 +148,7 @@ public sealed partial class MainWindow : Window
             loading = true;
             testList.SelectedItem = activeRow;
             loading = false;
-            message.Text = "Fix the expected status (100-599) and duration (1-300000 ms) before changing tests.";
+            message.Text = "Fix the expected status (100-599), duration (1-300000 ms), timeout (1-300 s), retries (0-20) and delay (0-60000 ms) before changing tests.";
             message.Classes.Set("error", true);
             return;
         }
@@ -166,6 +181,14 @@ public sealed partial class MainWindow : Window
         headers.Text = active?.Headers ?? "";
         body.Text = active?.Body ?? "";
         captures.Text = active?.Captures ?? "";
+        bodyKind.SelectedItem = active?.BodyKind ?? RequestBody.Raw;
+        testAuth.Show(active?.Auth ?? new() { Kind = ApiAuth.Inherit });
+        enabled.IsChecked = active?.Enabled ?? true;
+        tags.Text = active?.Tags ?? "";
+        timeout.Text = (active?.TimeoutSeconds ?? 30).ToString(CultureInfo.InvariantCulture);
+        retries.Text = (active?.Retries ?? 0).ToString(CultureInfo.InvariantCulture);
+        retryDelay.Text = (active?.RetryDelayMs ?? 1000).ToString(CultureInfo.InvariantCulture);
+        data.Text = active?.Data ?? "";
         status.Text = (active?.ExpectedStatus ?? 200).ToString(CultureInfo.InvariantCulture);
         contains.Text = active?.Contains ?? "";
         jsonPath.Text = active?.JsonPath ?? "";
@@ -260,6 +283,7 @@ public sealed partial class MainWindow : Window
         testSearch.Text = "";
         search.Text = "";
         projectName.Text = project.Name;
+        workspaceAuth.Show(project.Auth);
         ShowEnvironment(null);
         privateVariables.Text = "";
         workspaceLabel.Text = project.Name;
@@ -288,7 +312,7 @@ public sealed partial class MainWindow : Window
         loading = true;
         var filter = testSearch.Text ?? "";
         visibleRows.Clear();
-        foreach (var row in rows.Where(row => $"{row.Method} {row.Test.Name}".Contains(filter, StringComparison.OrdinalIgnoreCase)))
+        foreach (var row in rows.Where(row => $"{row.Method} {row.Test.Name} {row.Test.Tags}".Contains(filter, StringComparison.OrdinalIgnoreCase)))
             visibleRows.Add(row);
         testList.SelectedItem = activeRow is not null && visibleRows.Contains(activeRow) ? activeRow : null;
         testCount.Text = $"{rows.Count}";
@@ -381,7 +405,7 @@ public sealed partial class MainWindow : Window
         projectPath = null;
         LoadProject(imported);
         dirty = true;
-        message.Text = $"Imported {project.Operations.Count} operations. Select one to create a test.";
+        ShowImported();
     }
 
     private async Task ImportFileAsync()
@@ -389,9 +413,9 @@ public sealed partial class MainWindow : Window
         if (!await ConfirmDiscardAsync()) return;
         var selected = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Import OpenAPI JSON or YAML",
+            Title = "Import OpenAPI, Swagger or Postman file",
             AllowMultiple = false,
-            FileTypeFilter = new[] { new FilePickerFileType("OpenAPI") { Patterns = new[] { "*.json", "*.yaml", "*.yml" } } }
+            FileTypeFilter = new[] { new FilePickerFileType("API definition") { Patterns = new[] { "*.json", "*.yaml", "*.yml" } } }
         });
         if (selected.Count == 0) return;
         var path = selected[0].TryGetLocalPath() ?? throw new IOException("Only local definition files are supported.");
@@ -399,7 +423,37 @@ public sealed partial class MainWindow : Window
         projectPath = null;
         LoadProject(imported);
         dirty = true;
-        message.Text = $"Imported {project.Operations.Count} operations. Review server, path parameters and authentication before running.";
+        ShowImported();
+    }
+
+    private void ShowImported() => message.Text = project.Tests.Count > 0
+        ? $"Imported {project.Tests.Count} tests. {string.Join(' ', project.ImportNotes)}".Trim()
+        : $"Imported {project.Operations.Count} operations. Select one to create a test. Review the server, parameters and sign-in before running.";
+
+    private async Task SaveReportAsync()
+    {
+        var finished = rows.SelectMany(row => row.Results).ToArray();
+        if (finished.Length == 0) throw new InvalidOperationException("Run a test first. A report contains the latest results.");
+        var selected = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save report",
+            SuggestedFileName = "report.html",
+            FileTypeChoices = new[]
+            {
+                new FilePickerFileType("HTML report") { Patterns = new[] { "*.html" } },
+                new FilePickerFileType("JUnit XML report") { Patterns = new[] { "*.xml" } }
+            },
+            DefaultExtension = "html",
+            ShowOverwritePrompt = true
+        });
+        if (selected is null) return;
+        var path = selected.TryGetLocalPath() ?? throw new IOException("Only local files are supported.");
+        var waiting = rows.Where(row => row.State == RunState.NotRun).ToArray();
+        var skipped = waiting.Where(row => row.IsOff).Select(row => row.Test.Name).ToArray();
+        await File.WriteAllTextAsync(path, path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
+            ? JUnitReport.Create(project.Name, finished, skipped).ToString()
+            : HtmlReport.Create(project.Name, environment?.Name ?? ApiEnvironment.DefaultName, lastRun, finished, skipped, waiting.Length - skipped.Length));
+        message.Text = $"Saved {Path.GetFileName(path)}.";
     }
 
     private Task CreateFromOperationAsync()
@@ -413,8 +467,12 @@ public sealed partial class MainWindow : Window
             Method = op.Method,
             Url = "{{baseUrl}}" + Regex.Replace(op.Path, @"\{([^{}]+)\}", "{{$1}}"),
             Body = JsonPreview.Indent(op.Body),
-            Headers = op.Body.Length > 0 ? "Content-Type: application/json" : "",
-            ExpectedStatus = op.ExpectedStatus
+            BodyKind = op.BodyKind,
+            Headers = op.Body.Length > 0 && op.BodyKind == RequestBody.Raw ? "Content-Type: application/json" : "",
+            ExpectedStatus = op.ExpectedStatus,
+            Tags = Regex.Replace(op.Tag, @"[^\w.-]+", "-").Trim('-'),
+            Checks = op.ResponseSchema.Length == 0 ? [] :
+                [new() { Name = "Matches the API definition", Kind = "JSON schema", Expected = JsonPreview.Indent(op.ResponseSchema) }]
         });
         return Task.CompletedTask;
     }
@@ -442,7 +500,7 @@ public sealed partial class MainWindow : Window
         Capture();
         if (active is null) throw new InvalidOperationException("Select a test first.");
         if (Clipboard is not { } clipboard) throw new InvalidOperationException("The clipboard is not available.");
-        await clipboard.SetTextAsync(CurlCommand.Format(active, project.GetVariables(environment)));
+        await clipboard.SetTextAsync(CurlCommand.Format(project.Resolve(active), project.GetVariables(environment)));
         message.Text = "Copied as cURL. Private, captured and generated values are left as {{name}}.";
     }
 
@@ -512,18 +570,20 @@ public sealed partial class MainWindow : Window
     {
         Capture();
         if (runner is null) throw new InvalidOperationException("Fetchly execution dependency has not been configured.");
-        var selected = collection ? rows.ToArray() : activeRow is null ? [] : new[] { activeRow };
-        if (selected.Length == 0) throw new InvalidOperationException("Create or select a test first.");
+        var selected = collection ? rows.Where(row => !row.IsOff).ToArray() : activeRow is null ? [] : new[] { activeRow };
+        if (selected.Length == 0) throw new InvalidOperationException(rows.Count == 0 || !collection ? "Create or select a test first." : "Every test is switched off.");
         if (collection) captured.Clear();
         var values = GetVariables();
-        CollectionRun.Preflight(selected.Select(row => row.Test), values);
+        CollectionRun.Preflight(selected.Select(row => project.Resolve(row.Test)), values);
+        lastRun = DateTimeOffset.Now;
         using var cancellation = new CancellationTokenSource();
         runCancellation = cancellation;
         cancel.IsVisible = true;
         runCollection.IsVisible = false;
         // Tests stay selectable so finished results can be read while the rest of a collection runs.
         editor.IsEnabled = false;
-        foreach (var row in selected) row.Reset();
+        foreach (var row in collection ? rows.ToArray() : selected) row.Reset();
+        var skipped = collection ? rows.Count - selected.Length : 0;
         var passed = 0;
         try
         {
@@ -533,16 +593,21 @@ public sealed partial class MainWindow : Window
                 message.Text = Redact($"Running {row.Test.Name}...");
                 row.Start();
                 results.Show(activeRow);
-                var result = await CollectionRun.RunAsync(runner, row.Test, values, cancellation.Token);
+                var outcomes = new List<TestResult>();
+                await foreach (var result in CollectionRun.RunRowsAsync(runner, project.Resolve(row.Test), values, cancellation.Token))
+                {
+                    outcomes.Add(ResultPresentation.Prepare(result, PrivateValues()));
+                    if (outcomes.Count % 10 == 0) message.Text = Redact($"Running {row.Test.Name}, {outcomes.Count} rows finished...");
+                }
                 foreach (var capture in Core.Capture.Parse(row.Test.Captures))
                     if (values.TryGetValue(capture.Name, out var value)) captured[capture.Name] = value;
                     else captured.Remove(capture.Name);
-                if (result.Passed) passed++;
-                row.Complete(ResultPresentation.Prepare(result, PrivateValues()));
+                row.Complete(outcomes);
+                if (row.State == RunState.Passed) passed++;
                 BoundStoredBodies(row);
                 if (row == activeRow) results.Show(row);
             }
-            message.Text = $"{passed}/{selected.Length} passed. {selected.Length - passed} failed.";
+            message.Text = $"{passed}/{selected.Length} passed. {selected.Length - passed} failed.{(skipped > 0 ? $" {skipped} skipped." : "")}";
         }
         finally
         {
@@ -558,12 +623,12 @@ public sealed partial class MainWindow : Window
 
     private void BoundStoredBodies(TestRow latest)
     {
-        var total = latest.Result?.Body.Length ?? 0;
+        var total = latest.BodyLength;
         foreach (var row in Enumerable.Reverse(rows).Where(row => row != latest && row.Result is not null))
         {
-            total += row.Result!.Body.Length;
+            total += row.BodyLength;
             if (total > ResultPresentation.ReportLimit)
-                row.DropBody("[Response body released to keep the desktop responsive. Run this test again to see it.]");
+                row.DropBodies("[Response body released to keep the desktop responsive. Run this test again to see it.]");
         }
     }
 }

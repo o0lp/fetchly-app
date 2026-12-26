@@ -60,7 +60,7 @@ public sealed class ImportTests : SoftlyTest
     [TestMethod]
     public void RejectsUnsupportedAndUnresolvedSources()
     {
-        Assertions.Throws<InvalidDataException>(() => OpenApiImporter.Parse("""{"swagger":"2.0","paths":{}}"""), "Reject Swagger 2");
+        Assertions.Throws<InvalidDataException>(() => OpenApiImporter.Parse("""{"swagger":"1.2","paths":{}}"""), "Reject Swagger 1.2");
         Assertions.Throws<InvalidDataException>(() => OpenApiImporter.Parse(
             """{"openapi":"3.1.0","paths":{"/pets":{"$ref":"other.yaml"}}}"""), "Reject external reference");
         Assertions.Throws<InvalidDataException>(() => OpenApiImporter.Parse(
