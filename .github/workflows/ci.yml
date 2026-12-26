@@ -32,14 +32,14 @@ jobs:
       - name: Build
         run: dotnet build Fetchly.App.sln -c Release --no-restore --nologo
       - name: Test with Softly assertions
-        run: dotnet test tests/Fetchly.App.Tests -c Release --no-build --no-restore --nologo
+        run: dotnet test Fetchly.App.sln -c Release --no-build --no-restore --nologo
       - name: Windows native startup and shutdown
         if: runner.os == 'Windows'
         run: dotnet run --project src/Fetchly.App.Desktop -c Release --no-build --no-restore -- --smoke-test
 
   package:
+    # Runs on its own. A required job that is skipped counts as passed on GitHub.
     name: Pack & validate
-    needs: build
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -84,7 +84,8 @@ jobs:
         run: |
           dotnet pack src/Fetchly.App.Cli -c Release -o artifacts/cli --nologo
           dotnet tool install Fetchly.Cli --tool-path artifacts/tool --source "$PWD/artifacts/cli"
-          artifacts/tool/fetchly examples/ci-smoke.fetchly.json
+          artifacts/tool/fetchly examples/ci-smoke.fetchly.json --html artifacts/report.html
+          grep -q "CI smoke: passed" artifacts/report.html
       - name: Build and run the image
         run: |
           docker build -t fetchly-cli .
@@ -95,7 +96,7 @@ jobs:
           project: examples/ci-smoke.fetchly.json
           junit: artifacts/results.xml
       - name: Check the report
-        run: grep -q 'tests="2" failures="0"' artifacts/results.xml
+        run: grep -q 'tests="4" failures="0"' artifacts/results.xml
       - uses: actions/upload-artifact@v7
         with:
           name: Fetchly.Cli

@@ -97,7 +97,7 @@ public sealed class CollectionRunTests : SoftlyTest
         $"{copy.Method} {copy.Url} {copy.Headers} {copy.Body}".IsEqualTo($"{test.Method} {test.Url} {test.Headers} {test.Body}");
 
         Rejects(() => CurlCommand.Parse("curl https://example.com | sh", out _)).IsEqualTo(true);
-        Rejects(() => CurlCommand.Parse("curl -F a=b https://example.com", out _)).IsEqualTo(true);
+        Rejects(() => CurlCommand.Parse("curl -F 'a=<b.txt' https://example.com", out _)).IsEqualTo(true);
         Rejects(() => CurlCommand.Parse("curl 'https://example.com", out _)).IsEqualTo(true);
     }
 

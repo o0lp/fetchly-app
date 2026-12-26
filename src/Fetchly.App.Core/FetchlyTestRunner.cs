@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -15,6 +16,7 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
     private readonly HttpClient httpClient;
     private readonly FetchlyClient client;
     private readonly bool ownsClient;
+    private readonly Dictionary<string, (string Token, DateTimeOffset Expires)> tokens = new(StringComparer.Ordinal);
 
     public FetchlyTestRunner() : this(new HttpClient(new HttpClientHandler
     {
@@ -24,7 +26,8 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
     })
     {
-        Timeout = TimeSpan.FromSeconds(30),
+        // Each test sets its own limit.
+        Timeout = Timeout.InfiniteTimeSpan,
         MaxResponseContentBufferSize = 5 * 1024 * 1024
     }, true)
     { }
@@ -43,15 +46,26 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
     {
         token.ThrowIfCancellationRequested();
         test = ExpandExpectations(test, variables);
+        var auth = test.Auth.Expand(variables);
         using var request = CreateRequest(test, variables);
         var sent = $"{request.Method} {request.RequestUri}";
+        var secrets = auth.Secrets().Where(value => value.Length > 0).ToList();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(test.TimeoutSeconds));
+        TestResult NotSent(string error) => new(test.Name, null, 0, "", [], error) { Request = sent, Secrets = secrets };
         try
         {
-            using var response = await client.SendAsync(request, token);
+            if (auth.Kind == ApiAuth.ClientCredentials)
+            {
+                var accessToken = await GetTokenAsync(auth, limit.Token);
+                secrets.Add(accessToken);
+                request.Headers.Authorization = ApiAuth.BearerHeader(accessToken);
+            }
+            using var response = await client.SendAsync(request, limit.Token);
             using var scope = TestLogs.BeginScope(TextWriter.Null, new AssertionOptions
             {
                 MaxDetailLength = 1000,
-                Redact = text => ResultPresentation.Redact(text, variables.Values)
+                Redact = text => ResultPresentation.Redact(text, variables.Values.Concat(secrets))
             });
             CheckResult Check(CheckResult outcome, Action assertion)
             {
@@ -93,17 +107,60 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
             }
             return new TestResult(test.Name, (int)response.StatusCode, elapsed, response.Content, checks)
             {
-                Request = sent, Size = Encoding.UTF8.GetByteCount(response.Content), Headers = headers, Captured = captured
+                Request = sent, Size = Encoding.UTF8.GetByteCount(response.Content), Headers = headers, Captured = captured, Secrets = secrets
             };
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            return new TestResult(test.Name, null, 0, "", [], "Request exceeded the HTTP client timeout.") { Request = sent };
+            return NotSent($"No complete response within {test.TimeoutSeconds} seconds.");
         }
         catch (HttpRequestException ex)
         {
-            return new TestResult(test.Name, null, 0, "", [], ex.Message) { Request = sent };
+            return NotSent(ex.Message);
         }
+    }
+
+    /// <summary>Requests an access token, or reuses one that is still valid.</summary>
+    private async Task<string> GetTokenAsync(ApiAuth auth, CancellationToken token)
+    {
+        var key = JsonSerializer.Serialize(new[] { auth.TokenUrl, auth.ClientId, auth.ClientSecret, auth.Scope, $"{auth.CredentialsInBody}" });
+        lock (tokens)
+            if (tokens.TryGetValue(key, out var known) && known.Expires > DateTimeOffset.UtcNow) return known.Token;
+        var fields = new Dictionary<string, string> { ["grant_type"] = "client_credentials" };
+        if (auth.Scope.Length > 0) fields["scope"] = auth.Scope;
+        using var request = new HttpRequestMessage(HttpMethod.Post, auth.TokenUrl);
+        request.Headers.Accept.Add(new("application/json"));
+        if (auth.CredentialsInBody)
+        {
+            fields["client_id"] = auth.ClientId;
+            fields["client_secret"] = auth.ClientSecret;
+        }
+        else
+        {
+            var credentials = $"{WebUtility.UrlEncode(auth.ClientId)}:{WebUtility.UrlEncode(auth.ClientSecret)}";
+            request.Headers.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials)));
+        }
+        request.Content = new FormUrlEncodedContent(fields);
+        // The response is never shown, because it can hold credentials.
+        using var response = await httpClient.SendAsync(request, token);
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException($"The token request failed with HTTP {(int)response.StatusCode}.");
+        try
+        {
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("access_token", out var value) &&
+                value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } accessToken &&
+                AuthenticationHeaderValue.TryParse($"Bearer {accessToken}", out _))
+            {
+                // Without a lifetime, the token is used once. The margin covers the time a request takes.
+                var seconds = root.TryGetProperty("expires_in", out var lifetime) && lifetime.TryGetDouble(out var given) ? Math.Clamp(given, 0, 86400) : 0;
+                lock (tokens) tokens[key] = (accessToken, DateTimeOffset.UtcNow.AddSeconds(seconds - 30));
+                return accessToken;
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { }
+        throw new HttpRequestException("The token response has no usable access_token.");
     }
 
     public static void ValidateRequest(ApiTest test, IReadOnlyDictionary<string, string> variables)
@@ -117,8 +174,9 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
         return new ApiTest
         {
             Name = test.Name, Method = test.Method, Url = test.Url, Headers = test.Headers, Body = test.Body,
-            ExpectedStatus = test.ExpectedStatus, MaxDurationMs = test.MaxDurationMs, Captures = test.Captures,
-            Contains = Expand(test.Contains), JsonPath = test.JsonPath, JsonValue = Expand(test.JsonValue),
+            ExpectedStatus = test.ExpectedStatus, MaxDurationMs = test.MaxDurationMs, Captures = test.Captures, BodyKind = test.BodyKind,
+            Auth = test.Auth, TimeoutSeconds = test.TimeoutSeconds, Retries = test.Retries, RetryDelayMs = test.RetryDelayMs,
+            Folder = test.Folder, Contains = Expand(test.Contains), JsonPath = test.JsonPath, JsonValue = Expand(test.JsonValue),
             Checks = test.Checks.Select(check => new ApiCheck
             {
                 Name = check.Name, Kind = check.Kind, Path = check.Path, Expected = Expand(check.Expected)
@@ -130,12 +188,14 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
     {
         ValidateConfiguration(test);
         var uri = OpenApiImporter.RequireHttpUrl(RequestVariables.Expand(test.Url, variables));
-        var request = new HttpRequestMessage(new HttpMethod(test.Method), uri);
+        var auth = test.Auth.Expand(variables);
+        auth.Validate();
+        if (auth.Kind is ApiAuth.Bearer or ApiAuth.Basic or ApiAuth.ClientCredentials && test.HasHeader("Authorization"))
+            throw new InvalidDataException("Authorization is set in both Auth and Headers. Remove one of them.");
+        var request = new HttpRequestMessage(new HttpMethod(test.Method), auth.AddQuery(uri));
         try
         {
-            var content = RequestVariables.Expand(test.Body, variables);
-            if (content.Length > 0)
-                request.Content = new StringContent(content, Encoding.UTF8, "application/json");
+            request.Content = RequestBody.Create(test, RequestVariables.Expand(test.Body, variables));
             foreach (var line in RequestVariables.Expand(test.Headers, variables)
                 .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
@@ -147,12 +207,15 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
                     throw new InvalidDataException("Content-Length is calculated automatically.");
                 if (key.StartsWith("Content-", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (test.BodyKind == RequestBody.Multipart && key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Remove the Content-Type header. A multipart form sets it, with its boundary.");
                     request.Content ??= new StringContent("");
                     request.Content.Headers.Remove(key);
-                    request.Content.Headers.Add(key, value);
+                    AddHeader(request.Content.Headers, key, value);
                 }
-                else request.Headers.Add(key, value);
+                else AddHeader(request.Headers, key, value);
             }
+            if (auth.Header() is { } header) AddHeader(request.Headers, header.Key, header.Value);
             return request;
         }
         catch
@@ -162,8 +225,24 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
         }
     }
 
+    private static void AddHeader(HttpHeaders headers, string name, string value)
+    {
+        // The original message repeats the value, which can be a secret.
+        try { headers.Add(name, value); }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or ArgumentException)
+        {
+            throw new InvalidDataException($"Header '{name}' has a name or value that cannot be sent.");
+        }
+    }
+
     public static void ValidateConfiguration(ApiTest test)
     {
+        if (test.TimeoutSeconds is < 1 or > 300)
+            throw new InvalidDataException("Timeout must be between 1 and 300 seconds.");
+        if (test.Retries is < 0 or > 20)
+            throw new InvalidDataException("Retries must be between 0 and 20.");
+        if (test.RetryDelayMs is < 0 or > 60000)
+            throw new InvalidDataException("Retry delay must be between 0 and 60000 ms.");
         if (test.ExpectedStatus is < 100 or > 599)
             throw new InvalidDataException("Expected status must be between 100 and 599.");
         if (test.MaxDurationMs is < 1 or > 300000)
@@ -189,6 +268,11 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
                 {
                     throw new InvalidDataException($"Check '{check.Name}': expected value must be valid JSON.", ex);
                 }
+            }
+            if (check.Kind == "JSON schema")
+            {
+                try { JsonSchema.Parse(check.Expected); }
+                catch (InvalidDataException ex) { throw new InvalidDataException($"Check '{check.Name}': {ex.Message}", ex); }
             }
             if (check.Kind == "JSON type" && !new[] { "object", "array", "string", "number", "boolean", "null" }.Contains(check.Expected))
                 throw new InvalidDataException($"Check '{check.Name}': expected type must be object, array, string, number, boolean or null.");
@@ -259,6 +343,12 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
                 return new(check.Name, type == check.Expected, $"Expected type {check.Expected}; received {type}.",
                     check.Expected, type, check.Path);
             }
+            if (check.Kind == "JSON schema")
+            {
+                var errors = JsonSchema.Parse(check.Expected).Validate(value, check.Path);
+                return new(check.Name, errors.Count == 0, errors.Count == 0 ? "The response matches the schema." : string.Join('\n', errors),
+                    "matches the schema", errors.Count == 0 ? "matches" : string.Join('\n', errors), check.Path);
+            }
             if (check.Kind != "JSON equals") return EvaluateValue(check, value);
             return new(check.Name, JsonNode.DeepEquals(JsonNode.Parse(value.GetRawText()), JsonNode.Parse(check.Expected)),
                 $"Expected {check.Expected}; received {value.GetRawText()} at {check.Path}.",
@@ -268,6 +358,8 @@ public sealed class FetchlyTestRunner : ITestRunner, IDisposable
         {
             return new(check.Name, false, "Response is not valid JSON.");
         }
+        catch (RegexMatchTimeoutException) { return new(check.Name, false, "The regular expression took too long to evaluate."); }
+        catch (InvalidDataException ex) { return new(check.Name, false, ex.Message); }
     }
 
     private static CheckResult EvaluateHeader(ApiCheck check, IReadOnlyList<KeyValuePair<string, string>> headers)

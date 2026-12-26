@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PackageId>Fetchly.App.Core</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>o0lp</Authors>
     <Description>Load and run Fetchly API test projects from .NET test automation.</Description>
     <PackageTags>api;testing;mstest;ui-automation;http</PackageTags>

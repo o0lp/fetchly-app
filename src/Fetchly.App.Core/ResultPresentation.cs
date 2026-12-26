@@ -19,7 +19,7 @@ public static class ResultPresentation
     /// <summary>Returns a copy that is safe to keep and display: secrets masked first, then long text bounded.</summary>
     public static TestResult Prepare(TestResult result, IEnumerable<string> secrets)
     {
-        var values = secrets.ToArray();
+        var values = secrets.Concat(result.Secrets).ToArray();
         string? Clean(string? text)
         {
             if (text is null) return null;

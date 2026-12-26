@@ -17,7 +17,12 @@ internal sealed class TestRow(ApiTest test) : INotifyPropertyChanged
 
     /// <summary>The name without a leading method, which the row already shows.</summary>
     public string Title => Test.Name.StartsWith(Method + " ", StringComparison.Ordinal) ? Test.Name[(Method.Length + 1)..] : Test.Name;
+
+    /// <summary>The result to show. A test with data has one for each row, of which the first failure is shown.</summary>
     public TestResult? Result { get; private set; }
+
+    /// <summary>All results of the latest run, one for each row of data.</summary>
+    public IReadOnlyList<TestResult> Results { get; private set; } = [];
 
     /// <summary>True once the test was edited after producing <see cref="Result"/>.</summary>
     public bool Stale { get; set; }
@@ -33,30 +38,44 @@ internal sealed class TestRow(ApiTest test) : INotifyPropertyChanged
         }
     }
 
+    /// <summary>True when collection runs leave the test out.</summary>
+    public bool IsOff => !Test.Enabled;
+
     public string StateText => State switch
     {
+        RunState.NotRun when IsOff => "Skipped in collection runs",
         RunState.Running => "Running",
         RunState.Passed => "Passed",
         RunState.Failed => "Failed",
         _ => "Not run"
     };
 
-    public void Reset() => Set(null, RunState.NotRun);
-    public void Start() => Set(null, RunState.Running);
-    public void Complete(TestResult result) => Set(result, result.Passed ? RunState.Passed : RunState.Failed);
-    public void DropBody(string notice)
+    public void Reset() => Set([], RunState.NotRun);
+    public void Start() => Set([], RunState.Running);
+    public void Complete(IReadOnlyList<TestResult> results) =>
+        Set(results, results.Count > 0 && results.All(result => result.Passed) ? RunState.Passed : RunState.Failed);
+
+    public void Select(int index) => Result = Results[index];
+
+    public int BodyLength => Results.Sum(result => result.Body.Length);
+    public void DropBodies(string notice)
     {
-        if (Result is not null) Result = Result with { Body = notice };
+        var index = Result is null ? -1 : Results.ToList().IndexOf(Result);
+        Results = Results.Select(result => result with { Body = notice }).ToArray();
+        if (index >= 0) Result = Results[index];
     }
     public void DetailsChanged()
     {
         Notify(nameof(Method));
         Notify(nameof(Title));
+        Notify(nameof(IsOff));
+        Notify(nameof(StateText));
     }
 
-    private void Set(TestResult? result, RunState next)
+    private void Set(IReadOnlyList<TestResult> results, RunState next)
     {
-        Result = result;
+        Results = results;
+        Result = results.FirstOrDefault(result => !result.Passed) ?? results.FirstOrDefault();
         Stale = false;
         State = next;
     }

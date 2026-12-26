@@ -105,6 +105,9 @@ internal static class Themes
         Brush(p.Line, "ExpanderHeaderBorderBrush", "ExpanderHeaderBorderBrushPointerOver",
             "ExpanderHeaderBorderBrushPressed", "ExpanderContentBorderBrush");
         Brush(p.InputLine, "MenuFlyoutPresenterBorderBrush");
+        Brush(p.Accent, "CheckBoxCheckBackgroundFillChecked", "CheckBoxCheckBackgroundFillCheckedPointerOver", "CheckBoxCheckBackgroundFillCheckedPressed",
+            "CheckBoxCheckBackgroundStrokeChecked", "CheckBoxCheckBackgroundStrokeCheckedPointerOver", "CheckBoxCheckBackgroundStrokeCheckedPressed");
+        Brush(p.OnAccent, "CheckBoxCheckGlyphForegroundChecked", "CheckBoxCheckGlyphForegroundCheckedPointerOver", "CheckBoxCheckGlyphForegroundCheckedPressed");
         Brush(p.Text, "ExpanderHeaderForeground", "ExpanderHeaderForegroundPointerOver", "ExpanderHeaderForegroundPressed",
             "MenuFlyoutItemForeground", "MenuFlyoutItemForegroundPointerOver", "MenuFlyoutItemForegroundPressed");
         Brush(p.Muted, "ExpanderChevronForeground", "ExpanderChevronForegroundPointerOver", "ExpanderChevronForegroundPressed");

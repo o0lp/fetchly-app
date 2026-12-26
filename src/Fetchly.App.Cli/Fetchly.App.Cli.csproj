@@ -7,7 +7,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>fetchly</ToolCommandName>
     <PackageId>Fetchly.Cli</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>o0lp</Authors>
     <Description>Runs Fetchly API test collections from the command line and CI, with JUnit reports.</Description>
     <PackageTags>api;testing;http;ci;junit</PackageTags>

@@ -46,6 +46,16 @@ public sealed partial class MainWindow
     private readonly TextBox privateVariables = Input("token=... (memory only)", true, true);
     private readonly TextBox captures = Input("petId = $.id\nsession = header X-Session", true, true);
     private readonly TextBlock captureCount = new();
+    private readonly ComboBox bodyKind = new() { ItemsSource = RequestBody.Kinds, SelectedIndex = 0, MinWidth = 160 };
+    private readonly TextBlock bodyHint = Note("");
+    private readonly AuthEditor testAuth = new("Test", true);
+    private readonly AuthEditor workspaceAuth = new("Workspace", false);
+    private readonly CheckBox enabled = new() { Content = "Include in collection runs" };
+    private readonly TextBox tags = Input("smoke, orders");
+    private readonly TextBox timeout = Input("30", mono: true);
+    private readonly TextBox retries = Input("0", mono: true);
+    private readonly TextBox retryDelay = Input("1000", mono: true);
+    private readonly TextBox data = Input("petId,expected\n1,Milo\n2,Otis", true, true);
     private readonly TextBox environmentName = Input("Environment name");
     private readonly ComboBox environmentPicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(12, 10, 12, 0) };
     private readonly ListBox checkList = new() { MinHeight = 76, MaxHeight = 210, Padding = new Thickness(4) };
@@ -54,7 +64,7 @@ public sealed partial class MainWindow
     private readonly TextBox checkName = Input("Check name");
     private readonly ComboBox checkKind = new() { ItemsSource = ApiCheck.Kinds, SelectedIndex = 3, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox checkPath = Input("$.data.id", mono: true);
-    private readonly TextBox checkExpected = Input("Expected value", mono: true);
+    private readonly TextBox checkExpected = Input("Expected value", true, true);
     private readonly TextBlock message = new() { Text = "Ready. Import an API or create a test.", TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
     private readonly TextBlock serverLabel = new() { TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 360, Margin = new Thickness(18, 0, 0, 0), Classes = { "muted" } };
     private readonly TextBlock operationDetail = new() { TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
@@ -170,11 +180,14 @@ public sealed partial class MainWindow
             {
                 Converter = new FuncValueConverter<string?, bool>(value => VerbClass(value) == kind)
             }, null!);
+        dot.BindClass("off", new Binding(nameof(TestRow.IsOff)), null!);
+        var title = Trimmed(nameof(TestRow.Title));
+        title.BindClass("off", new Binding(nameof(TestRow.IsOff)), null!);
         var item = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("17,56,*"),
             Background = Brushes.Transparent,
-            Children = { dot, At(verb, 1), At(Trimmed(nameof(TestRow.Title)), 2) }
+            Children = { dot, At(verb, 1), At(title, 2) }
         };
         item[!ToolTip.TipProperty] = new Binding(nameof(TestRow.StateText));
         item[!AutomationProperties.HelpTextProperty] = new Binding(nameof(TestRow.StateText));
@@ -228,10 +241,10 @@ public sealed partial class MainWindow
                 Spacing = 12,
                 Children =
                 {
-                    Label("OpenAPI definition URL", source),
+                    Label("URL of an OpenAPI file or Postman collection", source),
                     Row(Styled(Action("Import URL", () => { importFlyout.Hide(); return ImportUrlAsync(); }), "primary"),
                         Styled(Action("Choose a file", () => { importFlyout.Hide(); return ImportFileAsync(); }), "outline")),
-                    Note("Importing a definition replaces the current workspace."),
+                    Note("OpenAPI 3, Swagger 2.0 and Postman collections. Importing replaces the current workspace."),
                     Label("cURL command", curl),
                     Row(Styled(Action("Add as test", ImportCurlAsync), "outline"))
                 }
@@ -247,6 +260,8 @@ public sealed partial class MainWindow
 
         var save = Action("Save", SaveProjectAsync);
         ToolTip.SetTip(save, "Save project (Ctrl+S)");
+        var report = Action("Report", SaveReportAsync);
+        ToolTip.SetTip(report, "Save the latest results as HTML or JUnit XML");
         var support = Action("Support Fetchly", OpenSupportPageAsync);
         ToolTip.SetTip(support, "Support Fetchly with a one-time or monthly sponsorship");
         return new Border
@@ -273,7 +288,7 @@ public sealed partial class MainWindow
                         Children =
                         {
                             Action("New", NewWorkspaceAsync), Action("Open", OpenProjectAsync), save,
-                            Action("Save as", () => SaveProjectAsync(true)), import, themePicker, support,
+                            Action("Save as", () => SaveProjectAsync(true)), report, import, themePicker, support,
                             new Panel { Margin = new Thickness(6, 0, 0, 0), Children = { runCollection, cancel } }
                         }
                     }, 2)
@@ -368,7 +383,10 @@ public sealed partial class MainWindow
         body.MinHeight = 150;
         body.Classes.Add("bare");
         AutomationProperties.SetName(body, "Request body");
+        bodyHint.IsVisible = false;
         var bodyTab = Stack(
+            Label("Body type", bodyKind),
+            bodyHint,
             new Border
             {
                 Classes = { "card" },
@@ -380,6 +398,17 @@ public sealed partial class MainWindow
         headers.MinHeight = 170;
         var headersTab = Stack(Label("One Name: value per line", headers),
             Note("Use {{name}} for variables, for example Authorization: Bearer {{token}} with a private override."));
+
+        var authTab = Stack(testAuth);
+        data.MinHeight = 120;
+        var optionsTab = Stack(
+            enabled,
+            Label("Tags, separated by commas", tags),
+            Columns(Label("Timeout (seconds)", timeout), Label("Retries after a failure", retries)),
+            Label("Delay before a retry (ms)", retryDelay),
+            Note("Retries suit systems that need a moment to become consistent. A retry sends the request again, so use it with care for requests that change data. Results show how often a test was sent."),
+            Label("Data table: variable names in the first row, then one run per row", data),
+            Note("Values are separated by commas. Put a value in double quotes when it contains a comma or a line break. Use a column as {{name}}. It replaces a variable with the same name."));
 
         var checksTab = Stack(
             Columns(Label("Expected HTTP status", status), Label("Maximum duration (ms)", maxDuration)),
@@ -394,7 +423,8 @@ public sealed partial class MainWindow
                 Action("Move up", () => MoveCheckAsync(-1)), Action("Move down", () => MoveCheckAsync(1))),
             Columns(Label("Check name", checkName), Label("Check type", checkKind)),
             Columns(Label("JSON path or header name", checkPath), Label("Expected value", checkExpected)),
-            Note("Paths look like $.items[0].id or $['odd name']. Contains tests a string or an array item; matches takes a regular expression. JSON types: object, array, string, number, boolean, null. Exists and missing ignore the expected value. Every check must pass.")]);
+            Note("Paths look like $.items[0].id or $['odd name']. Contains tests a string or an array item; matches takes a regular expression. JSON types: object, array, string, number, boolean, null. Exists and missing ignore the expected value. JSON schema takes a schema as the expected value. Every check must pass.")]);
+        checkExpected.MaxHeight = 220;
         AutomationProperties.SetName(checkList, "Named checks");
 
         captures.MinHeight = 120;
@@ -414,20 +444,24 @@ public sealed partial class MainWindow
             Label("Shared variables: name=value, saved with the project", variables),
             Label("Private overrides: name=value, kept in memory only", privateVariables),
             showPrivate,
+            SectionTitle("Workspace sign-in"),
+            workspaceAuth,
             Note("Use {{name}} in URLs, headers and bodies. {{baseUrl}} is provided automatically. Private overrides win over FETCHLY_VAR_name environment variables, which win over shared variables. Other environments override the variables of Default."),
             Note("Generated on each use: {{$guid}}, {{$timestamp}}, {{$isoTimestamp}}, {{$randomInt}}."),
             Note("Projects are plain text. Keep real credentials in private overrides, never in requests or shared variables."));
 
         editorTabs.Items.Add(new TabItem { Header = "Body", Content = new ScrollViewer { Content = bodyTab } });
         editorTabs.Items.Add(new TabItem { Header = Counted("Headers", headerCount), Content = new ScrollViewer { Content = headersTab } });
+        editorTabs.Items.Add(new TabItem { Header = "Auth", Content = new ScrollViewer { Content = authTab } });
         editorTabs.Items.Add(new TabItem { Header = Counted("Checks", checkCount), Content = new ScrollViewer { Content = checksTab } });
         editorTabs.Items.Add(new TabItem { Header = Counted("Captures", captureCount), Content = new ScrollViewer { Content = capturesTab } });
+        editorTabs.Items.Add(new TabItem { Header = "Options", Content = new ScrollViewer { Content = optionsTab } });
         editorTabs.Items.Add(new TabItem { Header = "Environment", Content = new ScrollViewer { Content = environmentTab } });
 
         editor.Children.Add(titleBar);
         editor.Children.Add(At(urlBar, row: 1));
         editor.Children.Add(At(editorTabs, row: 2));
-        return [titleBar, urlBar, bodyTab, headersTab, checksTab, capturesTab];
+        return [titleBar, urlBar, bodyTab, headersTab, authTab, checksTab, capturesTab, optionsTab];
     }
 
     /// <summary>Results sit beside the editor, or below it when the window is narrow.</summary>
@@ -495,7 +529,7 @@ public sealed partial class MainWindow
         };
         search.TextChanged += (_, _) => FilterOperations();
         testSearch.TextChanged += (_, _) => FilterTests();
-        foreach (var field in new[] { url, headers, body, captures, status, contains, jsonPath, jsonValue, maxDuration })
+        foreach (var field in new[] { url, headers, body, captures, status, contains, jsonPath, jsonValue, maxDuration, timeout, retries, retryDelay, data })
             OnEdit(field, () => { CaptureStrings(); TestEdited(); });
         foreach (var field in new[] { name, projectName })
             OnEdit(field, () => { dirty = true; CaptureStrings(); activeRow?.DetailsChanged(); });
@@ -504,6 +538,23 @@ public sealed partial class MainWindow
         OnEdit(privateVariables, EnvironmentEdited);
         OnEdit(environmentName, RenameEnvironment);
         environmentPicker.SelectionChanged += (_, _) => SwitchEnvironment();
+        OnEdit(tags, () => { dirty = true; CaptureStrings(); });
+        enabled.IsCheckedChanged += (_, _) =>
+        {
+            if (loading) return;
+            dirty = true;
+            CaptureStrings();
+            activeRow?.DetailsChanged();
+        };
+        bodyKind.SelectionChanged += (_, _) =>
+        {
+            ShowBodyHint();
+            if (loading) return;
+            CaptureStrings();
+            TestEdited();
+        };
+        testAuth.Edited += TestEdited;
+        workspaceAuth.Edited += () => { dirty = true; EnvironmentEdited(); };
         method.SelectionChanged += (_, _) =>
         {
             if (loading) return;
@@ -553,6 +604,15 @@ public sealed partial class MainWindow
         await GuardAsync(action);
     }
 
+    private void ShowBodyHint()
+    {
+        var kind = bodyKind.SelectedItem as string;
+        bodyHint.IsVisible = kind != RequestBody.Raw;
+        bodyHint.Text = kind == RequestBody.Multipart
+            ? "Use one name=value field per line. Upload a file with name=@pets.csv, or name=@pets.csv;type=text/csv. Files are found in the folder of the saved project."
+            : "Use one name=value field per line. Values are encoded when they are sent.";
+    }
+
     private void ApplyTheme()
     {
         if (themePicker.SelectedItem is not AppTheme theme || Application.Current is not { } app) return;
@@ -590,6 +650,7 @@ public sealed partial class MainWindow
                 "JSON equals" => $"{check.Path} equals {check.Expected}",
                 "JSON type" => $"{check.Path} is {check.Expected}",
                 "JSON missing" => $"{check.Path} is missing",
+                "JSON schema" => $"{check.Path} matches the schema",
                 "JSON exists" or "Header exists" => $"{check.Path} exists",
                 _ => $"{check.Path} {check.Kind[(check.Kind.IndexOf(' ') + 1)..]} {check.Expected}"
             }, check);
@@ -623,7 +684,7 @@ public sealed partial class MainWindow
         checkSummary.Children.Add(button);
     }
 
-    private static TextBox Input(string watermark, bool multiline = false, bool mono = false)
+    internal static TextBox Input(string watermark, bool multiline = false, bool mono = false)
     {
         var input = new TextBox
         {
@@ -636,7 +697,7 @@ public sealed partial class MainWindow
         return input;
     }
 
-    private static TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
+    internal static TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
 
     private static StackPanel Stack(params Control[] children)
     {
@@ -645,7 +706,7 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    private static StackPanel Label(string text, Control child)
+    internal static StackPanel Label(string text, Control child)
     {
         AutomationProperties.SetName(child, text);
         return new() { Spacing = 5, Children = { new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, child } };
@@ -657,6 +718,8 @@ public sealed partial class MainWindow
         ColumnSpacing = 12,
         Children = { left, At(right, 1) }
     };
+
+    private static TextBlock SectionTitle(string text) => new() { Text = text, FontSize = 14, Margin = new Thickness(0, 8, 0, -4), Classes = { "strong" } };
 
     private static Grid SectionTitle(string text, Control action) => new()
     {

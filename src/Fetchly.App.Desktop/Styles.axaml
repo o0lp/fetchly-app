@@ -105,6 +105,12 @@
     <Setter Property="CornerRadius" Value="1" />
   </Style>
 
+  <Style Selector="Border.dot.off"><Setter Property="Opacity" Value="0.35" /></Style>
+  <Style Selector="TextBlock.off">
+    <Setter Property="Foreground" Value="{DynamicResource AppMuted}" />
+    <Setter Property="TextDecorations" Value="Strikethrough" />
+  </Style>
+
   <!-- Buttons -->
   <Style Selector="Button">
     <Setter Property="MinHeight" Value="32" />

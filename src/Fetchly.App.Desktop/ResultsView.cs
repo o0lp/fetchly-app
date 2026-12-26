@@ -33,7 +33,29 @@ internal sealed class ResultsView : Border
         else if (row.Result is not { } result)
             Empty("Not run yet", "Run this test to see its checks and response here.");
         else
+        {
+            if (row.Results.Count > 1) content.Children.Add(RowPicker(row));
             ShowResult(result, row.Stale);
+        }
+    }
+
+    private StackPanel RowPicker(TestRow row)
+    {
+        var picker = new ComboBox
+        {
+            ItemsSource = row.Results.Select(result => $"{(result.Passed ? "Passed" : "Failed")}: {result.Name}").ToArray(),
+            SelectedIndex = row.Results.ToList().IndexOf(row.Result!),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex < 0) return;
+            row.Select(picker.SelectedIndex);
+            Show(row);
+        };
+        var panel = MainWindow.Label($"{row.Results.Count(result => result.Passed)} of {row.Results.Count} data rows passed", picker);
+        panel.Margin = new Thickness(20, 16, 20, 0);
+        return panel;
     }
 
     private void Empty(string title, string detail) => content.Children.Add(new StackPanel
@@ -55,6 +77,7 @@ internal sealed class ResultsView : Border
             summary.Children.Add(Stat($"{result.DurationMs:F0} ms", "Duration"));
             summary.Children.Add(Stat(result.Size < 1024 ? $"{result.Size} B" : $"{result.Size / 1024.0:F1} KB", "Size"));
         }
+        if (result.Attempts > 1) summary.Children.Add(Stat($"{result.Attempts}", "Attempts"));
         content.Children.Add(summary);
         if (stale)
         {

@@ -111,20 +111,26 @@ public sealed partial class OpenApiImporter
         {
             throw new InvalidDataException("The document is not valid OpenAPI JSON/YAML.", ex);
         }
+        if (PostmanImporter.IsCollection(root)) return PostmanImporter.Parse(root);
+        var swagger = Text(root["swagger"]) == "2.0";
         var version = Text(root["openapi"]);
-        if (!(version.StartsWith("3.0.", StringComparison.Ordinal) || version.StartsWith("3.1.", StringComparison.Ordinal)))
-            throw new InvalidDataException("Supported definitions: OpenAPI 3.0.x and 3.1.x. Convert Swagger 2.0 before importing.");
+        if (!swagger && !(version.StartsWith("3.0.", StringComparison.Ordinal) || version.StartsWith("3.1.", StringComparison.Ordinal)))
+            throw new InvalidDataException("Supported files: OpenAPI 3.0.x and 3.1.x, Swagger 2.0, and Postman collections 2.0 and 2.1.");
         if (root["paths"] is not JsonObject paths)
             throw new InvalidDataException("OpenAPI definition has no paths object.");
         if (root["servers"] is not null && root["servers"] is not JsonArray)
             throw new InvalidDataException("OpenAPI servers must be an array.");
-        var server = Text((root["servers"] as JsonArray)?.FirstOrDefault()?["url"]);
+        var server = swagger ? SwaggerServer(root, source) : Text((root["servers"] as JsonArray)?.FirstOrDefault()?["url"]);
+        if ((root["servers"] as JsonArray)?.FirstOrDefault()?["variables"] is JsonObject serverVariables)
+            foreach (var (name, variable) in serverVariables)
+                if (variable?["default"] is { } value) server = server.Replace("{" + name + "}", Text(value), StringComparison.Ordinal);
         if (server.Contains('{'))
             throw new InvalidDataException("Resolve OpenAPI server variables before importing.");
         if (server.Length == 0) server = source?.GetLeftPart(UriPartial.Authority) ?? "https://api.example.com";
         if (source is not null && Uri.TryCreate(source, server, out var resolved)) server = resolved.AbsoluteUri;
         RequireHttpUrl(server);
         var project = new ApiProject { Name = Text(root["info"]?["title"], "Imported API"), BaseUrl = server.TrimEnd('/') };
+        var bundle = new SchemaBundle(root);
         foreach (var (path, node) in paths)
         {
             if (path.StartsWith("x-", StringComparison.OrdinalIgnoreCase)) continue;
@@ -144,7 +150,7 @@ public sealed partial class OpenApiImporter
                         var value = Resolve(root, parameter);
                         parameters.Add($"{Text(value?["in"])}: {Text(value?["name"])}{(Text(value?["required"]) == "true" ? " (required)" : "")}");
                     }
-                var body = ExampleBody(root, Resolve(root, operation?["requestBody"])?["content"]?["application/json"]);
+                var (body, bodyKind) = swagger ? SwaggerBody(root, entries, operation!) : Body(root, operation!);
                 var successStatus = (operation?["responses"] as JsonObject)?.Select(pair =>
                     int.TryParse(pair.Key, out var code) && code is >= 200 and <= 299 ? code : 0)
                     .Where(code => code > 0).OrderBy(code => code).FirstOrDefault() ?? 0;
@@ -154,14 +160,75 @@ public sealed partial class OpenApiImporter
                     Path = path,
                     Summary = Text(operation?["summary"], Text(operation?["operationId"])),
                     Tag = Text((operation?["tags"] as JsonArray)?.FirstOrDefault(), "API"),
-                    Body = body?.ToJsonString() ?? "",
+                    Body = body,
+                    BodyKind = bodyKind,
                     Parameters = parameters,
+                    ResponseSchema = bundle.Create(ResponseSchema(root, operation!, successStatus, swagger)),
                     ExpectedStatus = successStatus == 0 ? 200 : successStatus
                 });
             }
         }
         return project;
     }
+
+    private static string SwaggerServer(JsonObject root, Uri? source)
+    {
+        var host = Text(root["host"], source?.Authority ?? "api.example.com");
+        var schemes = (root["schemes"] as JsonArray ?? []).Select(item => Text(item)).ToArray();
+        var scheme = schemes.Contains("https") ? "https" : schemes.FirstOrDefault(source?.Scheme ?? "https");
+        return $"{scheme}://{host}{Text(root["basePath"])}";
+    }
+
+    private static (string Body, string Kind) Body(JsonObject root, JsonNode operation)
+    {
+        var content = Resolve(root, operation["requestBody"])?["content"] as JsonObject;
+        if (Json(content) is { } json) return (ExampleBody(root, json)?.ToJsonString() ?? "", RequestBody.Raw);
+        foreach (var (type, kind) in new[] { ("application/x-www-form-urlencoded", RequestBody.Form), ("multipart/form-data", RequestBody.Multipart) })
+            if (content?[type] is { } form)
+            {
+                var files = (Resolve(root, form["schema"])?["properties"] as JsonObject ?? [])
+                    .Where(pair => IsFile(Resolve(root, pair.Value))).Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
+                return (Fields((ExampleBody(root, form) as JsonObject ?? []).Where(pair => !files.Contains(pair.Key))
+                    .Select(pair => (pair.Key, pair.Value is JsonValue ? Text(pair.Value) : pair.Value?.ToJsonString() ?? ""))
+                    .Concat(files.Select(name => (name, "@file")))), kind);
+            }
+        return ("", RequestBody.Raw);
+    }
+
+    private static (string Body, string Kind) SwaggerBody(JsonObject root, JsonObject path, JsonNode operation)
+    {
+        var parameters = new[] { path["parameters"], operation["parameters"] }.OfType<JsonArray>().SelectMany(list => list)
+            .Select(item => Resolve(root, item)).ToArray();
+        if (parameters.LastOrDefault(item => Text(item?["in"]) == "body") is { } body)
+            return (ExampleBody(root, body)?.ToJsonString() ?? "", RequestBody.Raw);
+        var fields = parameters.Where(item => Text(item?["in"]) == "formData").ToArray();
+        if (fields.Length == 0) return ("", RequestBody.Raw);
+        var consumes = (operation["consumes"] ?? root["consumes"]) as JsonArray;
+        var multipart = fields.Any(field => Text(field?["type"]) == "file") || consumes?.Any(item => Text(item) == "multipart/form-data") == true;
+        return (Fields(fields.Select(field => (Text(field?["name"]), Text(field?["type"]) == "file" ? "@file"
+            : Text(new SchemaSample(node => Resolve(root, node)).Create(field))))), multipart ? RequestBody.Multipart : RequestBody.Form);
+    }
+
+    private static string Fields(IEnumerable<(string Name, string Value)> fields) =>
+        string.Join('\n', fields.Select(field => $"{field.Name}={field.Value.ReplaceLineEndings(" ")}"));
+
+    private static bool IsFile(JsonNode? schema) => Text(schema?["format"]) == "binary" || schema?["contentMediaType"] is not null;
+
+    private static JsonNode? ResponseSchema(JsonObject root, JsonNode operation, int status, bool swagger)
+    {
+        if (status == 0) return null;
+        JsonNode? response;
+        try { response = Resolve(root, operation["responses"]?[status.ToString(System.Globalization.CultureInfo.InvariantCulture)]); }
+        catch (InvalidDataException) { return null; }
+        return swagger ? response?["schema"] : Json(response?["content"] as JsonObject)?["schema"];
+    }
+
+    /// <summary>The JSON entry of a content map, such as application/json or application/problem+json.</summary>
+    private static JsonNode? Json(JsonObject? content) => content?["application/json"] ?? content?.FirstOrDefault(pair =>
+    {
+        var type = pair.Key.Split(';')[0].Trim();
+        return type.Equals("application/json", StringComparison.OrdinalIgnoreCase) || type.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
+    }).Value;
 
     private static JsonNode? ExampleBody(JsonObject root, JsonNode? media)
     {
